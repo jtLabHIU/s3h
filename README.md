@@ -5,8 +5,8 @@ jtLab Scratch 3 Helper app
 - communicate with Scratch 3 through WebSocket
 
 branches:
-- Latest release branch: `dev191017`
-- Current development branch: `dev_3.0`
+- Latest release and current development branch: `dev_3.0`
+- Previous release branch: `dev191017`
 - Current upstream version: 3.18.1 (2020/12/06)
 
 for build the latest release branch, please checkout `jtScratch-desktop` branch on `scratch-gui` and `scratch-vm`
@@ -37,7 +37,7 @@ for build the latest release branch, please checkout `jtScratch-desktop` branch 
 - `cd ..`
 - `git clone https://github.com/jtLabHIU/s3h.git`
 - `cd s3h`
-- `git checkout dev191017` or latest release branch
+- `git checkout dev_3.0`
 - `npm install`   If you get build errors, install the latest LTS version of Node.js.
 - add `chcp 437 & ` into before `netsh` of line 69 & 163 on `s3h/node_modules/wifi-control/lib/win32.js`
 - modify 'name' and 'ssid' for your Tello ID in `async function startCommServ` on `s3h/src/startup.js`
