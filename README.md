@@ -9,47 +9,39 @@ branches:
 - Previous release branch: `dev191017`
 - Current upstream version: 3.18.1 (2020/12/06)
 
-for build the latest release branch, please checkout `jtScratch-desktop` branch on `scratch-gui` and `scratch-vm`
+# Build for Windows
 
-# first step guide to build for Windows (with Git for Windows SDK/MSYS2)
+The current build uses an existing Windows `scratch-desktop` production build
+and does not rebuild or modify scratch-editor or scratch-desktop. Place `s3h`
+and `scratch-desktop` as siblings on a Windows-accessible filesystem. From the
+jtScratch addon, run `jtScratch build` first to create
+`scratch-desktop/dist/win-unpacked`.
 
-- run `npm install --global windows-build-tools` from Administrator PowerShell
-- open `Git SDK 64-bit`
-- `mkdir jtScratch` on NTFS filesystem >5GB
-- `cd jtScratch`
-- `git clone https://github.com/jtLabHIU/scratch-vm.git`
-- `cd scratch-vm`
-- `npm install`
-- `npm link`
-- `cd ..`
-- `git clone https://github.com/jtLabHIU/scratch-gui.git`
-- `cd scratch-gui`
-- `npm install`
-- `npm link scratch-vm`
-- `BUILD_MODE=dist STATIC_PATH=static npm run build`
-- `npm link`
-- `cd ..`
-- `git clone https://github.com/jtLabHIU/scratch-desktop.git`
-- `cd scratch-desktop`
-- `npm install`
-- `npm link scratch-gui`
-- `npm run dist` 　Even if you get a FATAL ERROR, it's okay as long as `npm start` works.
-- `cd ..`
-- `git clone https://github.com/jtLabHIU/s3h.git`
-- `cd s3h`
-- `git checkout dev_3.0`
-- `npm install`   If you get build errors, install the latest LTS version of Node.js.
-- add `chcp 437 & ` into before `netsh` of line 69 & 163 on `s3h/node_modules/wifi-control/lib/win32.js`
-- modify 'name' and 'ssid' for your Tello ID in `async function startCommServ` on `s3h/src/startup.js`
-- `npm run dist`
-- run `jtS3H-win32-x64\jtS3H.exe`
+In a Windows shell with Node.js and npm available, and WSL or Git Bash's
+`bash` available in PATH, run the following in the `s3h` directory:
 
+```sh
+npm install --foreground-scripts
+npm run dist
+```
 
+The first command downloads and installs dependencies and changes `node_modules`
+and possibly `package-lock.json`. Do not reuse Linux `node_modules` for Windows.
+The second command creates `jtS3H-win32-x64` containing jtS3H, its assets, and a
+copy of the existing Desktop build. It refuses to overwrite an existing output
+directory, including one left by a failed build; inspect and remove or move it
+yourself before retrying. It does not publish an installer.
+
+Run `jtS3H-win32-x64\jtS3H.exe` to launch Scratch and jtS3H. The package uses
+the default Electron executable icon. Bluetooth and micro:bit BLE are disabled
+in this build: their source remains, but `@abandonware/noble` is not installed.
+The legacy Electron and other dependencies have known security vulnerabilities;
+the build is not yet validated for a safe public release.
 
 ## How to run
 - `git clone https://github.com/jtLabHIU/s3h.git`
 - `cd s3h`
-- `npm install`
+- `npm install --foreground-scripts` using Windows npm
 - modify `/node_modules/wifi-control/lib/win32.js` (see below)
 - `npm start`(invoke Scratch that compiled static) or `npm run devserv`(use Scratch that running on webpack-dev-server)
 
