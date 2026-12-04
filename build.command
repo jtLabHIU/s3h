@@ -5,15 +5,15 @@ set -euo pipefail
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 desktop_dir="$script_dir/../scratch-desktop/dist/win-unpacked"
 output_dir="$script_dir/jtS3H-win32-x64"
-packager="$script_dir/node_modules/.bin/electron-packager.cmd"
+packager="$script_dir/package-windows.ps1"
 
 if [ ! -f "$desktop_dir/Scratch 3.exe" ]; then
     echo "Error: Windows Scratch Desktop build not found: $desktop_dir" >&2
     echo "Run jtScratch build before packaging jtS3H." >&2
     exit 1
 fi
-if [ ! -f "$packager" ]; then
-    echo "Error: Windows electron-packager not found: $packager" >&2
+if [ ! -f "$packager" ] || [ ! -f "$script_dir/node_modules/.bin/electron-builder.cmd" ]; then
+    echo "Error: Windows electron-builder or its packaging script is missing." >&2
     echo "Install the s3h dependencies with Windows npm first." >&2
     exit 1
 fi
@@ -32,15 +32,14 @@ else
     exit 1
 fi
 if ! command -v powershell.exe >/dev/null 2>&1; then
-    echo "Error: Windows PowerShell is required to run electron-packager." >&2
+    echo "Error: Windows PowerShell is required to run electron-builder." >&2
     exit 1
 fi
 export S3H_PACKAGER="$(windows_path "$packager")"
-export S3H_PROJECT="$(windows_path "$script_dir")"
-export WSLENV="${WSLENV:+$WSLENV:}S3H_PACKAGER:S3H_PROJECT"
+export WSLENV="${WSLENV:+$WSLENV:}S3H_PACKAGER"
 
 echo "Packaging jtS3H for Windows x64..."
-powershell.exe -NoProfile -NonInteractive -Command '
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '
     $ErrorActionPreference = "Stop"
     $paths = @(
         [Environment]::GetEnvironmentVariable("Path", "Machine"),
@@ -54,13 +53,13 @@ powershell.exe -NoProfile -NonInteractive -Command '
         [Console]::Error.WriteLine("Error: Windows Node.js is not available in PATH.")
         exit 1
     }
-    & $env:S3H_PACKAGER $env:S3H_PROJECT jtS3H --platform=win32 --arch=x64 --out $env:S3H_PROJECT
-    exit $LASTEXITCODE
+    & $env:S3H_PACKAGER
+    if (-not $?) { exit 1 }
 '
 
 # Assemble the runtime layout expected by startup.js.
 if [ ! -f "$output_dir/jtS3H.exe" ] || [ ! -d "$output_dir/resources/app/asset" ]; then
-    echo "Error: electron-packager did not produce the expected jtS3H files." >&2
+    echo "Error: electron-builder did not produce the expected jtS3H files." >&2
     exit 1
 fi
 cp -R "$output_dir/resources/app/asset" "$output_dir/asset"

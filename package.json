@@ -22,8 +22,20 @@
   },
   "homepage": "https://github.com/jtLabHIU/s3h#readme",
   "devDependencies": {
-    "electron": "^8.2.5",
-    "electron-packager": "^15.1.0"
+    "electron": "42.11.18",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "dev.jtlab.s3h",
+    "productName": "jtS3H",
+    "asar": false,
+    "files": [
+      "**/*",
+      "!jtS3H-win32-x64{,/**/*}"
+    ],
+    "win": {
+      "signAndEditExecutable": false
+    }
   },
   "dependencies": {
     "@network-utils/arp-lookup": "^1.0.4",

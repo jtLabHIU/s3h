@@ -22,26 +22,38 @@ In a Windows shell with Node.js and npm available, and WSL or Git Bash's
 
 ```sh
 npm install --foreground-scripts
+node node_modules/electron/install.js
 npm run dist
 ```
 
 The first command downloads and installs dependencies and changes `node_modules`
 and possibly `package-lock.json`. Do not reuse Linux `node_modules` for Windows.
-The second command creates `jtS3H-win32-x64` containing jtS3H, its assets, and a
+The second command downloads the Windows Electron executable if necessary;
+jtScratch's `start s3h` requires it even before the first Electron launch.
+The third command creates `jtS3H-win32-x64` containing jtS3H, its assets, and a
 copy of the existing Desktop build. It refuses to overwrite an existing output
 directory, including one left by a failed build; inspect and remove or move it
 yourself before retrying. It does not publish an installer.
+The package uses electron-builder with ASAR disabled and may rebuild native
+dependencies, changing `node_modules`.
+
+The packaging regression test uses Windows PowerShell from WSL:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
+```
 
 Run `jtS3H-win32-x64\jtS3H.exe` to launch Scratch and jtS3H. The package uses
 the default Electron executable icon. Bluetooth and micro:bit BLE are disabled
 in this build: their source remains, but `@abandonware/noble` is not installed.
-The legacy Electron and other dependencies have known security vulnerabilities;
+Other legacy dependencies have known security vulnerabilities;
 the build is not yet validated for a safe public release.
 
 ## How to run
 - `git clone https://github.com/jtLabHIU/s3h.git`
 - `cd s3h`
 - `npm install --foreground-scripts` using Windows npm
+- `node node_modules/electron/install.js` using Windows Node.js
 - modify `/node_modules/wifi-control/lib/win32.js` (see below)
 - `npm start`(invoke Scratch that compiled static) or `npm run devserv`(use Scratch that running on webpack-dev-server)
 
