@@ -255,8 +255,12 @@ class jtWebSockRepeater{
                 this._commServ.connected = true;
                 this._commServ.sock = sock;
 
-                sock.on('message', (message) => {
-                    const temp = message.split(':');
+                sock.on('message', (message, isBinary) => {
+                    if(isBinary){
+                        this.log('commSock ignored binary message');
+                        return;
+                    }
+                    const temp = message.toString('utf8').split(':');
                     let command = temp[3];
                     let counter = 4;
                     while((temp.length)>counter){
@@ -456,6 +460,9 @@ class jtWebSockRepeater{
 
     close(){
         this._commServ.close();
+        for(const client of this._commServ.clients){
+            client.terminate();
+        }
     }
 
     async sendCommand(req){
