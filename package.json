@@ -39,9 +39,8 @@
   },
   "dependencies": {
     "@network-utils/arp-lookup": "^2.1.0",
-    "iconv-lite": "^0.5.0",
+    "iconv-lite": "^0.7.3",
     "minilog": "^3.1.0",
-    "node-fetch": "^2.6.0",
     "ping": "^1.0.0",
     "sync-exec": "^0.6.2",
     "wifi-control": "^2.0.1",

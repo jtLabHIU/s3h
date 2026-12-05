@@ -47,7 +47,7 @@ The JavaScript regression tests use Windows Node.js; the WebSocket tests use
 loopback connections:
 
 ```sh
-node --test tests/test_device_uuid.js tests/test_websocket_repeater.js tests/test_wifi_arp.js tests/test_ping.js
+node --test tests/test_device_uuid.js tests/test_websocket_repeater.js tests/test_wifi_arp.js tests/test_ping.js tests/test_jtShell_encoding.js tests/test_device_fetch.js
 ```
 
 The repeater accepts text requests; binary WebSocket messages are logged and

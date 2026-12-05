@@ -1,5 +1,3 @@
-const fetch = require('node-fetch');
-
 const getValue = async () => {
     const HOST = 'localhost';
     const PORT = 4989;
@@ -9,7 +7,7 @@ const getValue = async () => {
 
     return await fetch(url, {
         method: 'GET',
-        mode: 'CORS'/*,
+        mode: 'cors'/*,
         headers: new Headers()*/
     }).then( response => {
         return response.text();
