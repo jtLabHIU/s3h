@@ -165,7 +165,7 @@ class jtNetUtil{
     /**
      * simple ping
      * @param {string} ip - IP address
-     * @returns {Promise<boolean>}
+     * @returns {Promise<object|false>} - ping response or false when no IP is given
      */
     async ping(ip = null){
         let result = false;

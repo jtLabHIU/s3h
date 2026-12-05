@@ -7,12 +7,6 @@
  * @license MIT (see 'LICENSE' file)
  * @copyright (C) 2026 jtLab, Hokkaido Information University
  * 
- * ** IMPORTANT WARNING **
- * for Non-English Windows environment users:
- * modules that using Windows command aren't work well on non-english codepage.
- * please change to `var cp = require('../../../src/jtShell');`
- * of `node-modules/ping/lib/ping-promise.js` line 15
- * 
  * @todo now spawn() doesn't through transCodepage()
  * @todo ya, transCodepage(), we should make as pipe.
  * 
