@@ -2,15 +2,15 @@
  * @file Super class of all jtDevices
  *      jtDevice.js
  * @module ./jtDevice/jtDevice
- * @version 0.00.191024a
+ * @version 0.00.261205a
  * @author TANAHASHI, Jiro <jt@do-johodai.ac.jp>
  * @license MIT (see 'LICENSE' file)
- * @copyright (C) 2019 jtLab, Hokkaido Information University
+ * @copyright (C) 2019-2026 jtLab, Hokkaido Information University
  */
 
-const uuidv4 = require('uuid/v4');
+const { randomUUID } = require('node:crypto');
 const sleep = require('./jtSleep');
-const _uuid = uuidv4();
+const _uuid = randomUUID();
 const _devices = [];
 
 class jtDevice{
@@ -20,7 +20,7 @@ class jtDevice{
      * @param {object} argv arguments for device constructor(without .init)
      */
     constructor(devType = '', argv = {}){
-        this._uuid = uuidv4();
+        this._uuid = randomUUID();
         this._devType = devType;
         if(argv){
             if(argv.default === true){

@@ -43,10 +43,11 @@ The packaging regression test uses Windows PowerShell from WSL:
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
 ```
 
-The WebSocket regression tests use Windows Node.js and loopback connections:
+The JavaScript regression tests use Windows Node.js; the WebSocket tests use
+loopback connections:
 
 ```sh
-node --test tests/test_websocket_repeater.js
+node --test tests/test_device_uuid.js tests/test_websocket_repeater.js
 ```
 
 The repeater accepts text requests; binary WebSocket messages are logged and
