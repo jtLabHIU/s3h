@@ -47,11 +47,16 @@ The JavaScript regression tests use Windows Node.js; the WebSocket tests use
 loopback connections:
 
 ```sh
-node --test tests/test_device_uuid.js tests/test_websocket_repeater.js
+node --test tests/test_device_uuid.js tests/test_websocket_repeater.js tests/test_wifi_arp.js
 ```
 
 The repeater accepts text requests; binary WebSocket messages are logged and
 ignored. Closing the repeater disconnects its existing WebSocket clients.
+ARP lookup uses the operating system's ARP cache to find a device IP by MAC
+address. It does not depend on the localized entry type, and an absent cache
+entry falls back to the configured target only when ping reports it alive.
+The installed `arp` command must be available. Tello hardware and other OSes
+have not yet been validated with this version.
 
 Run `jtS3H-win32-x64\jtS3H.exe` to launch Scratch and jtS3H. The package uses
 the default Electron executable icon. Bluetooth and micro:bit BLE are disabled

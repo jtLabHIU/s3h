@@ -14,8 +14,6 @@
  * of `node-modules/wifi-control/lib/wifi-control.js` line 7
  * please change to `fs = require('../../../src/jtShell');`
  * of `node-modules/wifi-control/lib/win32.js` line 5
- * please change to `const child_process_1 = require("../../../../src/jtShell");`
- * of `node-modules/@network-utils/arp-lookup/dist/index.js` line 11
  * 
  */
 
@@ -407,12 +405,18 @@ class jtWiFi{
                     logger.log('jtWifi:connect:result', result);
                     if(result.success){
                         this._ifaceState.network = network;
-                        await arp.getTable();
-                        this._ifaceState.network.ip = await arp.toIP(network.mac);
+                        if(!arp.isMAC(network.mac)){
+                            throw new Error('Invalid MAC address for ARP lookup');
+                        }
+                        const mac = network.mac.toLowerCase().replace(/-/g, ':');
+                        const table = await arp.getTable();
+                        const entry = table.findLast(item => item.mac === mac);
+                        this._ifaceState.network.ip = entry ? entry.ip : null;
                         logger.log('debug: ', this._ifaceState.network.ip);
                         // use default target IP when arp lookup from MAC address was failed
                         if(!this._ifaceState.network.ip){
-                            if(new NetUtil().ping(target)){
+                            const pingResult = await new NetUtil().ping(target);
+                            if(pingResult && pingResult.alive){
                                 this._ifaceState.network.ip = target;
                                 result.success = true;
                                 result.msg = 'connect successfully but arp lookup failed';
@@ -437,6 +441,7 @@ class jtWiFi{
                     //if(this._debug){
                         logger.log('connect error:', e);
                     //}
+                    result = {success: false, msg: 'WiFi connection or host lookup failed'};
                 }
             }
         }

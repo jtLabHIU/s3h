@@ -2,16 +2,14 @@
  * @file part of `child-process` and `sync-exec` and `fs` module wrapper class for non-english Windows
  *      jtShell.js
  * @module ./jtShell
- * @version 2.20.200327a
+ * @version 2.20.261205a
  * @author TANAHASHI, Jiro <jt@do-johodai.ac.jp>
  * @license MIT (see 'LICENSE' file)
- * @copyright (C) 2020 jtLab, Hokkaido Information University
+ * @copyright (C) 2026 jtLab, Hokkaido Information University
  * 
  * ** IMPORTANT WARNING **
  * for Non-English Windows environment users:
  * modules that using Windows command aren't work well on non-english codepage.
- * please change to `const child_process_1 = require("../../../../src/jtShell");`
- * of `node-modules/@network-utils/arp-lookup/dist/index.js` line 11
  * please change to `var cp = require('../../../src/jtShell');`
  * of `node-modules/ping/lib/ping-promise.js` line 15
  * 
