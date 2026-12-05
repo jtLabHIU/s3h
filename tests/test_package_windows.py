@@ -27,7 +27,9 @@ class PackageWindowsTests(unittest.TestCase):
         )
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
-        shutil.copy2(ROOT / "package-windows.ps1", self.directory)
+        (self.directory / "scripts").mkdir()
+        shutil.copy2(ROOT / "scripts/package-windows.ps1", self.directory / "scripts")
+        shutil.copy2(ROOT / "scripts/build.command", self.directory / "scripts")
         binary = self.directory / "node_modules/.bin"
         binary.mkdir(parents=True)
         (binary / "electron-builder.cmd").write_text(
@@ -41,13 +43,16 @@ class PackageWindowsTests(unittest.TestCase):
             "$output = $option.Substring('--config.directories.output='.Length)\n"
             "$package = Join-Path $output 'win-unpacked'\n"
             "New-Item -ItemType Directory -Force -Path (Join-Path $package 'resources/app/asset') | Out-Null\n"
+            "$source = Join-Path (Join-Path $PSScriptRoot '../..') 'asset'\n"
+            "if (Test-Path -LiteralPath $source) { "
+            "Copy-Item -Path (Join-Path $source '*') -Destination (Join-Path $package 'resources/app/asset') }\n"
             "if ($env:JTS_TEST_FAIL -ne 'incomplete') { "
             "New-Item -ItemType File -Path (Join-Path $package 'jtS3H.exe') | Out-Null }\n"
             "exit 0\n"
         )
         self.output = self.directory / "jtS3H-win32-x64"
         self.script = subprocess.check_output(
-            ["wslpath", "-w", str(self.directory / "package-windows.ps1")], text=True,
+            ["wslpath", "-w", str(self.directory / "scripts/package-windows.ps1")], text=True,
         ).strip()
         self.environment = os.environ.copy()
         self.environment["WSLENV"] = ":".join(filter(None, [
@@ -96,6 +101,48 @@ class PackageWindowsTests(unittest.TestCase):
         self.assertTrue((self.output / "jtS3H.exe").is_file())
         self.assertTrue((self.output / "resources/app/asset").is_dir())
         self.assertFalse(list(self.directory.glob(".jts3h-build-*")))
+
+    def test_build_command_runs_windows_packager_and_assembles_package(self):
+        windows_node = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command",
+             "$p = [Environment]::GetEnvironmentVariable('NVM_SYMLINK','User'); "
+             "if (-not (Get-Command node.exe -ErrorAction SilentlyContinue) -and "
+             "(-not $p -or -not (Test-Path -LiteralPath (Join-Path $p 'node.exe')))) { exit 1 }"],
+            capture_output=True,
+        )
+        if windows_node.returncode:
+            self.skipTest("Windows Node.js is unavailable")
+        (self.directory / "asset").mkdir()
+        for name in ("WiFiManager", "ffplay", "zadig"):
+            package = self.directory / "packages" / name
+            package.mkdir(parents=True)
+            executable = package / ("bin/ffplay.exe" if name == "ffplay" else f"{name}.exe")
+            executable.parent.mkdir(exist_ok=True)
+            executable.write_bytes(name.encode())
+            (package / "LICENSE").write_text("license")
+            (self.directory / "asset" / f"{name}.exe").write_bytes(name.encode())
+        (self.directory / "packages/ffplay/README.txt").write_text("info")
+        (self.directory / "packages/zadig/LICENSE-LGPL").write_text("license")
+        desktop = self.directory / "desktop"
+        desktop.mkdir()
+        (desktop / "Scratch 3.exe").write_bytes(b"desktop")
+        result = subprocess.run(
+            ["bash", str(self.directory / "scripts/build.command"), "--overwrite", str(desktop)],
+            env=self.environment, capture_output=True, text=True, errors="replace", timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.output / "asset/ffplay.exe").read_bytes(), b"ffplay")
+        self.assertEqual((self.output / "win-unpacked/Scratch 3.exe").read_bytes(), b"desktop")
+        marker = self.output / "marker"
+        marker.write_text("existing")
+        environment = self.environment.copy()
+        environment["JTS_TEST_FAIL"] = "yes"
+        result = subprocess.run(
+            ["bash", str(self.directory / "scripts/build.command"), "--overwrite", str(desktop)],
+            env=environment, capture_output=True, text=True, errors="replace", timeout=60,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(marker.read_text(), "existing")
 
 
 if __name__ == "__main__":

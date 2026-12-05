@@ -13,9 +13,9 @@ branches:
 
 The current build uses an existing Windows `scratch-desktop` production build
 and does not rebuild or modify scratch-editor or scratch-desktop. Place `s3h`
-and `scratch-desktop` as siblings on a Windows-accessible filesystem. From the
-jtScratch addon, run `jtScratch build` first to create
-`scratch-desktop/dist/win-unpacked`.
+and `scratch-desktop` as siblings on a Windows-accessible filesystem, with an
+existing `scratch-desktop/dist/win-unpacked`. The jtScratch `build dist`
+command produces that Desktop output and assembles jtS3H as well.
 
 In a Windows shell with Node.js and npm available, and WSL or Git Bash's
 `bash` available in PATH, run the following in the `s3h` directory:
@@ -23,6 +23,7 @@ In a Windows shell with Node.js and npm available, and WSL or Git Bash's
 ```sh
 npm install --foreground-scripts
 node node_modules/electron/install.js
+bash scripts/install-external-apps.sh
 npm run dist
 ```
 
@@ -30,12 +31,39 @@ The first command downloads and installs dependencies and changes `node_modules`
 and possibly `package-lock.json`. Do not reuse Linux `node_modules` for Windows.
 The second command downloads the Windows Electron executable if necessary;
 jtScratch's `start s3h` requires it even before the first Electron launch.
-The third command creates `jtS3H-win32-x64` containing jtS3H, its assets, and a
+The third command prepares the external applications described below. The fourth
+creates `jtS3H-win32-x64` containing jtS3H, its assets, packages, and a
 copy of the existing Desktop build. It refuses to overwrite an existing output
 directory, including one left by a failed build; inspect and remove or move it
 yourself before retrying. It does not publish an installer.
 The package uses electron-builder with ASAR disabled and may rebuild native
 dependencies, changing `node_modules`.
+
+`bash scripts/build.command --overwrite <desktop-output-directory>` explicitly selects
+an existing unpacked Desktop and allows replacing the jtS3H output. jtScratch
+uses this form for `build s3h` and `build dist`; `npm run dist` without
+arguments retains the no-overwrite behavior.
+
+## External applications
+
+The Windows installer downloads WiFiManager from its latest GitHub release,
+Gyan's latest FFmpeg essentials ZIP, and Zadig from the latest libwdi GitHub
+release into `packages/`. It verifies the ZIPs' published SHA-256 values and
+Zadig's Authenticode signature from Akeo Consulting. Licenses are retained,
+and executables are copied to `asset/WiFiManager.exe`, `asset/ffplay.exe`,
+and `asset/zadig.exe`. Existing packages are reused without downloading or
+updating; repair or remove an incomplete package before retrying. To update a
+package, preserve any needed files, remove its directory, and rerun the
+installer. Git must ignore `packages/` and the generated assets.
+
+The installer needs Git, curl, jq, unzip, sha256sum, Windows PowerShell, and
+WSL's `wslpath` or Git Bash's `cygpath`. On APT-based systems it attempts to
+install missing jq, unzip, or coreutils using sudo; otherwise install missing
+tools before running it. FFmpeg's archive and extracted files require
+substantial disk space. The build checks that package executables and assets
+match and includes `packages/` and its licenses in the local output.
+Before sharing the output, separately check each application's license and
+corresponding-source requirements; Git ignore rules do not prevent sharing.
 
 The packaging regression test uses Windows PowerShell from WSL:
 

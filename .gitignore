@@ -67,3 +67,9 @@ nodeWifiConnect.xml
 /jtS3H-win32-x64
 /ffmpeg-*
 /*.zip
+
+# Downloaded external applications and generated assets
+/packages/
+/asset/WiFiManager*
+/asset/ffplay.exe
+/asset/zadig*.exe

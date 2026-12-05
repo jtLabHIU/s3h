@@ -2,7 +2,7 @@
 param([switch]$Overwrite)
 
 $ErrorActionPreference = 'Stop'
-$directory = $PSScriptRoot
+$directory = Split-Path -Parent $PSScriptRoot
 $builder = Join-Path $directory 'node_modules\.bin\electron-builder.cmd'
 $output = Join-Path $directory 'jtS3H-win32-x64'
 if (-not (Test-Path -LiteralPath $builder -PathType Leaf)) {
