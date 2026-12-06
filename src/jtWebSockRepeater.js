@@ -2,10 +2,10 @@
  * @file Synchronized WebSocket repeater to native socket
  *      jtWebSockRepeater.js
  * @module ./jtWebSockRepeater
- * @version 2.12.200305a
+ * @version 2.13.261206a
  * @author TANAHASHI, Jiro <jt@do-johodai.ac.jp>
  * @license MIT (see 'LICENSE' file)
- * @copyright (C) 2019-2020 jtLab, Hokkaido Information University
+ * @copyright (C) 2019-2026 jtLab, Hokkaido Information University
  */
 
 // @ToDo can not connect to WiFi AP when this client is already connected to other AP.
@@ -641,9 +641,10 @@ class jtWebSockRepeater{
             await this.connectToMesh(response);
             if(response.result){
                 const ip = new NetUtil();
-                console.log(ip.getIP());
+                const info = ip.getIP();
+                console.log(info);
                 console.log(ip);
-                response.message = new NetUtil().getIP().toString;
+                response.message = info.toString;
             }else{
                 response.message = 'server already running';
             }

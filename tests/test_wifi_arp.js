@@ -37,8 +37,7 @@ function setup(t, {output = arpOutput, arpError = null, pingResult = false} = {}
         stopWatchdog() {}
     }
     const mocks = {
-        'wifi-control': {},
-        './jtShell': {},
+        './jtShell': {isWin32: () => true},
         './jtDevice/jtSleep': {},
         './jtNetUtil': NetUtil,
         './jtDebugConsole': {logger: {log: (...args) => logs.push(args)}}
@@ -58,7 +57,7 @@ function setup(t, {output = arpOutput, arpError = null, pingResult = false} = {}
         Module._load = originalLoad;
     }
     const wifi = new WiFi();
-    wifi.connectToAP_Promise = async () => ({success: true, msg: 'connected'});
+    wifi._connectByNetsh = async () => ({success: true, msg: 'connected'});
     wifi.refreshIfaceState = () => {};
     t.after(() => {
         wifi.stop();

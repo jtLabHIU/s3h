@@ -2,31 +2,34 @@
  * @file synchronized WiFi manager
  *      jtWiFi.js
  * @module ./jtWiFi
- * @version 1.60.200310a
+ * @version 2.00.261206a
  * @author TANAHASHI, Jiro <jt@do-johodai.ac.jp>
  * @license MIT (see 'LICENSE' file)
- * @copyright (C) 2019-2020 jtLab, Hokkaido Information University
- * 
- * ** IMPORTANT WARNING **
- * for Non-English Windows environment users:
- * modules that using Windows command aren't work well on non-english codepage.
- * please change to `execSyncToBuffer = require('../../../src/jtShell').syncExec;`
- * of `node-modules/wifi-control/lib/wifi-control.js` line 7
- * please change to `fs = require('../../../src/jtShell');`
- * of `node-modules/wifi-control/lib/win32.js` line 5
- * 
+ * @copyright (C) 2019-2026 jtLab, Hokkaido Information University
+ *
+ * Wi-Fi operations are supported on Windows only.
+ * Scanning and interface states are taken from `asset/WiFiManager.exe`
+ * and `netsh`, both invoked through jtShell so that the output is
+ * English UTF-8 and free from mojibake on non-english Windows.
  */
 
-const wifi  = require('wifi-control');
+const fs = require('fs');
 const arp = require('@network-utils/arp-lookup');
 const shell = require('./jtShell');
 const sleep = require('./jtDevice/jtSleep');
 const NetUtil = require('./jtNetUtil');
-const iconv = require('iconv-lite');
 const { logger } = require('./jtDebugConsole');
 const EventEmitter = require('events').EventEmitter;
 
-const scanner = '\\asset\\WlanScan.exe';
+/** relative path of the Wi-Fi scanner from the app root */
+const wifiManager = '\\asset\\WiFiManager.exe';
+
+/** message for unsupported platforms */
+const unsupportedMsg = 'Wi-Fi operations are supported on Windows only';
+
+/** confirmation polling for connect/disconnect: interval & tries */
+const confirmInterval = 500;
+const confirmTries = 20;
 
 /**
  * - Network:
@@ -42,7 +45,7 @@ const scanner = '\\asset\\WlanScan.exe';
  * - APList:
  *  the list of WiFi Access Points that available now
  * @typedef {object} APList
- * @property {boolean} success - scanForWiFi() successed
+ * @property {boolean} success - scan successed
  * @property {number} numofap - number of APs
  * @property {Array<Network>} networks - array of network
  * @property {string} msg - result message
@@ -59,12 +62,12 @@ let _aplist = {};
  * - ConnectionState:
  *  the status about current WiFi connection
  * @typedef {object} ConnectionState
- * @property {boolean} success - getIfaceState() successed
+ * @property {boolean} success - state query successed
  * @property {string} msg - result message
  * @property {Network} network - the network to be connected
  * @property {boolean} connected - the network was connected
  * @property {string} connection - status description
- * @property {boolean} power - WiFi manager turned on
+ * @property {boolean} power - WiFi interface is available
  */
 
  /**
@@ -102,6 +105,12 @@ class jtWiFi{
          * @type {object|null}
          */
         this._watchdog = null;
+
+        /**
+         * reentrancy guard for refreshIfaceState()
+         * @type {boolean}
+         */
+        this._refreshing = false;
 
         /**
          * Access Point information
@@ -164,18 +173,37 @@ class jtWiFi{
     }
 
     /**
+     * report that this platform can't manage Wi-Fi
+     * @returns {boolean} - always false
+     */
+    _notSupported(){
+        logger.log('jtWiFi:', unsupportedMsg);
+        return false;
+    }
+
+    /**
      * initialize WiFi connector and scan APs
      * @param {boolean} debug - debug mode
      * @returns {number} - number of APs
      */
     async init(debug = true){
         this._debug = debug;
-        wifi.init({
-            debug: this._debug
-        });
+        if(!shell.isWin32()){
+            this._notSupported();
+            this._aplist.msg = unsupportedMsg;
+            this._ifaceState.msg = unsupportedMsg;
+            return 0;
+        }
+        if(!fs.existsSync(this._appPath + wifiManager)){
+            const msg = 'WiFiManager.exe not found: ' + this._appPath + wifiManager;
+            logger.log('jtWiFi:', msg);
+            this._aplist.msg = msg;
+            return 0;
+        }
+
         const result = await this.scan();
 
-        const state = wifi.getIfaceState();
+        const state = await this._queryIfaceState();
         if(state.connection === 'connected'){
             this._infraAP = await this.getPassword({
                 ssid: state.ssid,
@@ -188,79 +216,96 @@ class jtWiFi{
     }
 
     /**
-     * Promisenized wifi-control.scanForWiFi()
+     * query the current interface state from `netsh wlan show interfaces`
+     *  - jtShell makes the output English, so the labels are stable
+     * @returns {object} - {success, msg, ssid, connection, power}
      */
-    scanForWiFi_Promise(){
-        return new Promise( (resolve, reject) => {
-            return wifi.scanForWiFi( (err, response) => {
-                if(err){
-                    reject(err);
-                    return;
-                }
-                resolve(response);
-            });
-        });
+    async _queryIfaceState(){
+        const result = {
+            success: false,
+            msg: '',
+            ssid: null,
+            connection: 'disconnected',
+            power: false
+        };
+        if(!shell.isWin32()){
+            result.msg = unsupportedMsg;
+            return result;
+        }
+        const response = await shell.execPromise('netsh wlan show interfaces');
+        if(response.error){
+            result.msg = response.stdout + response.stderr;
+            return result;
+        }
+        for(const line of response.stdout.split('\r\n')){
+            const state = line.match(/^\s*State\s*:\s*(.+?)\s*$/);
+            if(state){
+                result.power = true;
+                result.connection = state[1].toLowerCase();
+            }
+            // `SSID` must not match the `BSSID` line
+            const ssid = line.match(/^\s*SSID\s*:\s*(.+?)\s*$/);
+            if(ssid && !result.ssid){
+                result.ssid = ssid[1];
+            }
+        }
+        result.success = result.power;
+        if(!result.success){
+            result.msg = 'no Wi-Fi interface found';
+        }else{
+            result.msg = 'success';
+        }
+        return result;
     }
 
     /**
-     * Promisenized wifi-control.connectToAP()
-     */
-    connectToAP_Promise(ap){
-        return new Promise( (resolve, reject) => {
-            const cwd = shell.cwd();
-            shell.cwd(shell.temp());
-            return wifi.connectToAP(ap, (err, response) => {
-                if(err && err.stderr){
-                    logger.log('connectToAP_Promise:',typeof err, err)
-                    if(err.stderr.indexOf('confirmation timed out')<0){
-                        reject(err);
-                        return;
-                    }
-                }
-                shell.cwd(cwd);
-                logger.log('writeback:', cwd);
-                resolve(response);
-            });
-        });
-    }
-
-    /**
-     * Promisenized wifi-control.resetWiFi()
-     */
-    resetWiFi_Promise(){
-        return new Promise( (resolve, reject) => {
-            return wifi.resetWiFi((err, response) => {
-                if(err && err.stderr){
-                    logger.log('resetWiFi_Promise:',typeof err, err)
-                    if(err.stderr.indexOf('confirmation timed out')<0){
-                        reject(err);
-                        return;
-                    }
-                }
-                resolve(response);
-            });
-        });
-    }
-
-    /**
-     * scan APs
+     * scan APs by WiFiManager
      * @returns {number} - number of APs
      */
     async scan(){
         let result = 0;
         let aplist = this._aplist;
+        if(!shell.isWin32()){
+            this._notSupported();
+            aplist.success = false;
+            aplist.numofap = 0;
+            aplist.networks = [];
+            aplist.msg = unsupportedMsg;
+            return 0;
+        }
         try{
-            if(shell.isWin32()){
-                var response = shell.syncExec(this._appPath + scanner);
-                if(response.stderr){
-                    logger.log('wifi.scan() error:', this._appPath + scanner, response.status, response.stderr);
+            const command = '"' + this._appPath + wifiManager + '" scan --mode bssid';
+            const response = await shell.execPromise(command);
+            if(response.error){
+                throw new Error('WiFiManager scan failed: '
+                    + response.stdout + response.stderr);
+            }
+            // parse lines like:
+            // 1. BSSID: XX:XX:XX:XX:XX:XX, SSID: name, RSSI: -40 dBm, LinkQuality: 93%,
+            //    Freq: 2437.0 MHz (2.4 GHz), Type: Infrastructure, PHY: He
+            const networks = [];
+            for(const line of response.stdout.split('\r\n')){
+                const bss = line.match(
+                    /^\s*\d+\.\s+BSSID:\s*([0-9A-Fa-f:]+),\s*SSID:\s*(.*?),\s*RSSI:\s*(-?\d+)\s*dBm,\s*LinkQuality:\s*(\d+)%,\s*Freq:\s*([\d.]+)\s*MHz\s*\(([^)]*)\)/
+                );
+                if(bss){
+                    networks.push({
+                        mac: bss[1].toUpperCase(),
+                        ssid: bss[2],
+                        rssi: parseInt(bss[3]),
+                        signal_level: parseInt(bss[3]),
+                        quality: parseInt(bss[4]),
+                        freq: parseFloat(bss[5]),
+                        band: bss[6],
+                        ip: null,
+                        host: null
+                    });
                 }
             }
-            response = await this.scanForWiFi_Promise();
-            aplist.success = response.success;
-            aplist.numofap = parseInt(response.msg.match(/\d+/));
-            aplist.networks = response.networks;
-            aplist.msg = response.msg;
+            aplist.success = true;
+            aplist.numofap = networks.length;
+            aplist.networks = networks;
+            aplist.msg = networks.length + ' BSS entries found';
             result = aplist.numofap;
         }catch(e){
             aplist.success = false;
@@ -317,35 +362,43 @@ class jtWiFi{
      */
     async refreshIfaceState(){
         let result = false;
-        const state = wifi.getIfaceState();
-        if(
-            (state.success != this._ifaceState.success) ||
-            (state.msg != this._ifaceState.msg) ||
-            (state.ssid != this._ifaceState.network.ssid) ||
-            (state.connection != this._ifaceState.connection) ||
-            (state.power != this._ifaceState.power)
-        ){
-            result = true;
-            this._ifaceState.success = state.success;
-            this._ifaceState.msg = state.msg;
-            this._ifaceState.network.ssid = state.ssid;
-            this._ifaceState.connection = state.connection;
-            this._ifaceState.power = state.power;
+        if(this._refreshing){
+            return result;
+        }
+        this._refreshing = true;
+        try{
+            const state = await this._queryIfaceState();
+            if(
+                (state.success != this._ifaceState.success) ||
+                (state.msg != this._ifaceState.msg) ||
+                (state.ssid != this._ifaceState.network.ssid) ||
+                (state.connection != this._ifaceState.connection) ||
+                (state.power != this._ifaceState.power)
+            ){
+                result = true;
+                this._ifaceState.success = state.success;
+                this._ifaceState.msg = state.msg;
+                this._ifaceState.network.ssid = state.ssid;
+                this._ifaceState.connection = state.connection;
+                this._ifaceState.power = state.power;
 
-            if(state.connection == 'connected'){
-                if(!this._ifaceState.connected){
-                    this._ifaceState.connected = true;
-                    this.event.emit('connected');
+                if(state.connection == 'connected'){
+                    if(!this._ifaceState.connected){
+                        this._ifaceState.connected = true;
+                        this.event.emit('connected');
+                    }
+                }else{
+                    if(this._ifaceState.connected){
+                        this._ifaceState.connected = false;
+                        this.event.emit('disconnected');
+                    }
                 }
-            }else{
-                if(this._ifaceState.connected){
-                    this._ifaceState.connected = false;
-                    this.event.emit('disconnected');
+                if(this._debug){
+                    logger.log('refreshIfaceState: state change');
                 }
             }
-            if(this._debug){
-                logger.log('refreshIfaceState: state change');
-            }
+        }finally{
+            this._refreshing = false;
         }
         return result;
     }
@@ -366,42 +419,169 @@ class jtWiFi{
      * connect to infrastructure AP simply
      */
     async connectToInfraAP(){
+        if(!shell.isWin32()){
+            this._notSupported();
+            return;
+        }
         if(!this.isConnectedToInfraAP() && this._infraAP){
             if(this.connectionState.connected){
                 await this.disconnect();
             }
             await this.scan();
-            if(shell.isWin32()){
-                shell.execSync('netsh wlan connect name="' + this._infraAP.ssid + '"');
-                this.refreshIfaceState();
-            }else{
-                await this.connect();
+            await shell.execPromise('netsh wlan connect name="' + this._infraAP.ssid + '"');
+            await this.refreshIfaceState();
+        }
+    }
+
+    /**
+     * escape a string for a WLAN profile XML
+     * @param {string} text
+     * @returns {string}
+     */
+    _escapeXml(text){
+        return String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&apos;');
+    }
+
+    /**
+     * build a WLAN profile XML for an open or WPA2PSK network
+     * @param {Network} network - target network
+     * @returns {string} - profile XML
+     */
+    _buildProfileXml(network){
+        const ssid = this._escapeXml(network.ssid);
+        const hex = Buffer.from(network.ssid, 'utf8').toString('hex').toUpperCase();
+        let security =
+            '            <authEncryption>\r\n' +
+            '                <authentication>open</authentication>\r\n' +
+            '                <encryption>none</encryption>\r\n' +
+            '                <useOneX>false</useOneX>\r\n' +
+            '            </authEncryption>\r\n';
+        if(network.password !== undefined && network.password !== null && network.password !== ''){
+            security =
+                '            <authEncryption>\r\n' +
+                '                <authentication>WPA2PSK</authentication>\r\n' +
+                '                <encryption>AES</encryption>\r\n' +
+                '                <useOneX>false</useOneX>\r\n' +
+                '            </authEncryption>\r\n' +
+                '            <sharedKey>\r\n' +
+                '                <keyType>passPhrase</keyType>\r\n' +
+                '                <protected>false</protected>\r\n' +
+                '                <keyMaterial>' + this._escapeXml(network.password) + '</keyMaterial>\r\n' +
+                '            </sharedKey>\r\n';
+        }
+        return '<?xml version="1.0"?>\r\n' +
+            '<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">\r\n' +
+            '    <name>' + ssid + '</name>\r\n' +
+            '    <SSIDConfig>\r\n' +
+            '        <SSID>\r\n' +
+            '            <hex>' + hex + '</hex>\r\n' +
+            '            <name>' + ssid + '</name>\r\n' +
+            '        </SSID>\r\n' +
+            '    </SSIDConfig>\r\n' +
+            '    <connectionType>ESS</connectionType>\r\n' +
+            '    <connectionMode>manual</connectionMode>\r\n' +
+            '    <MSM>\r\n' +
+            '        <security>\r\n' +
+            security +
+            '        </security>\r\n' +
+            '    </MSM>\r\n' +
+            '</WLANProfile>\r\n';
+    }
+
+    /**
+     * returns true when a wireless profile for the SSID is saved
+     * @param {string} ssid
+     * @returns {boolean}
+     */
+    async _hasProfile(ssid){
+        let result = false;
+        const response = await shell.execPromise('netsh wlan show profiles');
+        if(!response.error){
+            for(const line of response.stdout.split('\r\n')){
+                const profile = line.match(/^\s*All User Profile\s*:\s*(.+?)\s*$/);
+                if(profile && profile[1] === ssid){
+                    result = true;
+                }
             }
         }
+        return result;
+    }
+
+    /**
+     * request connection by netsh and wait until the state is confirmed
+     * @param {Network} network - AP which try to connect
+     * @returns {object} - {success, msg}
+     */
+    async _connectByNetsh(network){
+        const result = {success: false, msg: ''};
+
+        // prepare a profile unless the SSID is already saved,
+        // existing profiles are left untouched
+        if(!(await this._hasProfile(network.ssid))){
+            const fileName = 'jtWiFi_profile.xml';
+            shell.writeFileSync(fileName, this._buildProfileXml(network));
+            const profilePath = shell.temp() + '\\' + fileName;
+            const added = await shell.execPromise(
+                'netsh wlan add profile filename="' + profilePath + '"'
+            );
+            try{
+                fs.unlinkSync(profilePath);
+            }catch(e){}
+            if(added.error){
+                result.msg = 'profile creation failed: '
+                    + added.stdout + added.stderr;
+                return result;
+            }
+        }
+
+        const connect = await shell.execPromise(
+            'netsh wlan connect name="' + network.ssid + '" ssid="' + network.ssid + '"'
+        );
+        if(connect.error){
+            result.msg = 'connection request failed: '
+                + connect.stdout + connect.stderr;
+            return result;
+        }
+
+        // the request returns immediately, confirm by polling the state
+        for(let i = 0; i < confirmTries; i++){
+            const state = await this._queryIfaceState();
+            if(state.connection === 'connected' && state.ssid === network.ssid){
+                result.success = true;
+                result.msg = 'connected';
+                return result;
+            }
+            await sleep(confirmInterval);
+        }
+        result.msg = 'connection confirmation timed out';
+        return result;
     }
 
     /**
      * connect to AP and awake network watchdog
      * @param {Network} network - AP's SSID which try to connect, default:_infraAP
      * @param {string} target - The IP address which host is watch from watchdog
-     * @returns {wifi-control.response|boolean} - false:error 
+     * @returns {object|boolean} - false:error
      */
     async connect(network = this._infraAP, target = null){
         let result = false;
+        if(!shell.isWin32()){
+            this._notSupported();
+            return {success: false, msg: unsupportedMsg};
+        }
         if(network){
-            const ap = {
-                ssid: network.ssid
-            }
-            if(network.password !== undefined){
-                ap.password = network.password;
-            }
             if(this.connectionState.connected){
                 if(this._debug){
                     logger.log('WiFi is already connected to', this.connectionState.network.ssid);
                 }
             }else{
                 try{
-                    result = await this.connectToAP_Promise(ap);
+                    result = await this._connectByNetsh(network);
                     logger.log('jtWifi:connect:result', result);
                     if(result.success){
                         this._ifaceState.network = network;
@@ -433,7 +613,7 @@ class jtWiFi{
                                 this.disconnect();
                             });
                             this._ifaceState.network.host.startWatchdog();
-                            this.refreshIfaceState();
+                            await this.refreshIfaceState();
                             this._watchdog = setInterval(() => this.refreshIfaceState(), 1000);
                         }
                     }
@@ -450,14 +630,32 @@ class jtWiFi{
 
     /**
      * disconnect from current AP and recall network watchdog
-     * @returns {wifi-control.response|boolean} - false:error 
+     * @returns {object|boolean} - false:error
      */
     async disconnect(){
         let result = false;
+        if(!shell.isWin32()){
+            this._notSupported();
+            return result;
+        }
         try{
             this.stop();
-            result = await this.resetWiFi_Promise();
-            this.refreshIfaceState();
+            const response = await shell.execPromise('netsh wlan disconnect');
+            if(response.error){
+                throw new Error('disconnection request failed: '
+                    + response.stdout + response.stderr);
+            }
+            // the request returns immediately, confirm by polling the state
+            result = {success: false, msg: 'disconnection confirmation timed out'};
+            for(let i = 0; i < confirmTries; i++){
+                const state = await this._queryIfaceState();
+                if(state.connection !== 'connected'){
+                    result = {success: true, msg: 'disconnected'};
+                    break;
+                }
+                await sleep(confirmInterval);
+            }
+            await this.refreshIfaceState();
             logger.log('WiFi disconnected.');
         }catch(e){
             if(this._debug){
@@ -492,8 +690,8 @@ class jtWiFi{
         if(shell.isWin32() && network.ssid){
             const command = `netsh wlan show profiles name="${network.ssid}" key=clear`
             try{
-                const stdout = shell.syncExec(command).stdout;
-                const regexp = /^\s*Key Content\s*: (.+)\s*$/gm.exec(stdout);
+                const response = await shell.execPromise(command);
+                const regexp = /^\s*Key Content\s*: (.+)\s*$/gm.exec(response.stdout);
                 if(regexp){
                     result.password = regexp[1];
                 }
@@ -506,38 +704,5 @@ class jtWiFi{
         logger.log(msg, ...msgs);
     }
 }
-
-/*
-async function test(){
-    
-    jtwifi = new jtWiFi('path\\to\\app');
-    let count;
-    if(count = await jtwifi.init()){
-        logger.log('ap:', count);
-    }else{
-        logger.log('WiFi down...');
-    }
-//    const network = await jtwifi.lookup('TELLO-D3F077');
-    const network = await jtwifi.lookup('TELLO-D2D555');
-    if(network){
-        await jtwifi.disconnect();
-        logger.log('connect:', await jtwifi.connect(network));
-        //logger.log(jtwifi.connectionState.network);
-        while(jtwifi.connectionState.connected){
-            logger.log('running...');
-            await sleep(1000);
-        }
-        //await jtwifi.disconnect();
-//        logger.log('fallback:', await jtwifi.connect());
-//        logger.log(jtwifi.connectionState.network);
-        jtwifi.stop();
-    }else{
-        logger.log(network);
-        logger.log('Tello not found');
-    }
-}
-
-test();
-*/
 
 module.exports = jtWiFi;

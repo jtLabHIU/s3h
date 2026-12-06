@@ -8,7 +8,7 @@ const iconv = require('iconv-lite');
 
 const netUtilPath = require.resolve('../src/jtNetUtil');
 
-function setup(t, output, error = null) {
+function setup(t, output, error = null, syncExec = () => {}) {
     const originalSpawn = childProcess.spawn;
     const originalPlatform = os.platform;
     const calls = [];
@@ -30,7 +30,7 @@ function setup(t, output, error = null) {
     };
 
     const mocks = {
-        './jtShell': {syncExec: () => {}},
+        './jtShell': {syncExec},
         './jtDevice/jtSleep': {},
         './jtDebugConsole': {logger: {log: () => {}}}
     };
@@ -55,6 +55,49 @@ function setup(t, output, error = null) {
     });
     return {NetUtil, calls};
 }
+
+test('network interface lookup retains CP932 decoding for ipconfig', t => {
+    const calls = [];
+    const {NetUtil} = setup(t, '', null, (command, options) => {
+        calls.push({command, options});
+        if (command === 'ipconfig /all') {
+            return {stdout: 'Wireless LAN adapter 日本語:\r\n   Physical Address . . . : 60-60-1F-D2-D5-55\r\n'};
+        }
+        return {stdout: '  11  25  connected  日本語\r\n'};
+    });
+
+    const interfaces = new NetUtil().getLowerInterfaces();
+    assert.deepEqual(calls, [
+        {command: 'ipconfig /all', options: {decodePage: 932}},
+        {command: 'netsh interface ipv4 show interfaces', options: undefined}
+    ]);
+    assert.equal(interfaces[0].name, '日本語');
+    assert.equal(interfaces[0].connected, true);
+});
+
+test('IP lookup reuses the same adapter information for multiple addresses', t => {
+    const calls = [];
+    const {NetUtil} = setup(t, '', null, command => {
+        calls.push(command);
+        return {stdout: command === 'ipconfig /all' ?
+            'Ethernet adapter Example:\r\n   Physical Address . . . : 60-60-1F-D2-D5-55\r\n' :
+            '  11  25  connected  Example\r\n'};
+    });
+    const originalNetworkInterfaces = os.networkInterfaces;
+    os.networkInterfaces = () => ({
+        Example: [
+            {internal: false, family: 'IPv4', address: '192.0.2.1', netmask: '255.255.255.0', mac: '60:60:1f:d2:d5:55'},
+            {internal: false, family: 'IPv6', address: '2001:db8::1', netmask: 'ffff:ffff::', mac: '60:60:1f:d2:d5:55'}
+        ]
+    });
+    t.after(() => { os.networkInterfaces = originalNetworkInterfaces; });
+
+    assert.deepEqual(new NetUtil().getIP(), {
+        address: ['192.0.2.1', '2001:db8::1'],
+        toString: '192.0.2.1 (ethernet) / 2001:db8::1 (ethernet)'
+    });
+    assert.deepEqual(calls, ['ipconfig /all', 'netsh interface ipv4 show interfaces']);
+});
 
 test('Japanese Windows ping reply is detected despite non-UTF-8 text', async t => {
     const output = [

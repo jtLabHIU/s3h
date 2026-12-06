@@ -15,7 +15,7 @@ async function waitFor(predicate) {
     throw new Error('Timed out waiting for the repeater');
 }
 
-async function createRepeater(t) {
+async function createRepeater(t, overrides = {}) {
     const meshSocket = new EventEmitter();
     const originalLoad = Module._load;
     const mocks = {
@@ -43,6 +43,7 @@ async function createRepeater(t) {
     const localWebSocket = Object.create(WebSocket);
     localWebSocket.Server = LocalServer;
     mocks.ws = localWebSocket;
+    Object.assign(mocks, overrides);
     Module._load = function(request, parent, ...args) {
         if (parent && parent.filename === repeaterPath && Object.hasOwn(mocks, request)) {
             return mocks[request];
@@ -86,6 +87,24 @@ async function createRepeater(t) {
     }
     return {repeater, server, logs, meshSocket, connect, isStopped: () => stopped};
 }
+
+test('Mesh start returns one network information snapshot', async t => {
+    let lookups = 0;
+    const {repeater} = await createRepeater(t, {
+        './jtMesh': {meshServer: {start: async () => true}},
+        './jtNetUtil': class {
+            getIP() {
+                lookups++;
+                return {address: ['192.0.2.1'], toString: '192.0.2.1 (ethernet)'};
+            }
+        }
+    });
+    repeater.connectToMesh = async () => {};
+    const response = await repeater.execMeshCommand({command: 'start'});
+    assert.equal(response.result, true);
+    assert.equal(response.message, '192.0.2.1 (ethernet)');
+    assert.equal(lookups, 1);
+});
 
 test('text requests preserve colons and return the existing JSON response', async t => {
     const {repeater, connect} = await createRepeater(t);

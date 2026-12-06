@@ -2,10 +2,10 @@
  * @file synchronized network utilities
  *      jtNetUtil.js
  * @module ./jtNetUtil
- * @version 1.20.200326a
+ * @version 1.21.261206a
  * @author TANAHASHI, Jiro <jt@do-johodai.ac.jp>
  * @license MIT (see 'LICENSE' file)
- * @copyright (C) 2019-2020 jtLab, Hokkaido Information University
+ * @copyright (C) 2019-2026 jtLab, Hokkaido Information University
  * 
  * @notice this module contains one or more methods for win32 only 
  * @ToDo this module will migrate to jtDevPortal, middle/lower layer
@@ -198,7 +198,7 @@ class jtNetUtil{
                         'netmask': param.netmask,
                         'port': 0,
                         'mac': param.mac, 
-                        'lower': this.getLowerInterfaces().find( element => element.name == interfaceName)
+                        'lower': lowerInterfaces.find( element => element.name == interfaceName)
                     });
                 }
             });

@@ -1,18 +1,22 @@
 /**
- * @file part of `child-process` and `sync-exec` and `fs` module wrapper class for non-english Windows
+ * @file `child_process` and `fs` module wrapper class for non-english Windows
  *      jtShell.js
  * @module ./jtShell
- * @version 2.20.261205a
+ * @version 3.00.261206a
  * @author TANAHASHI, Jiro <jt@do-johodai.ac.jp>
  * @license MIT (see 'LICENSE' file)
- * @copyright (C) 2026 jtLab, Hokkaido Information University
- * 
- * @todo now spawn() doesn't through transCodepage()
- * @todo ya, transCodepage(), we should make as pipe.
- * 
- * you can use option with syncExec() :
- * decodePage: codepage which decoding 
- * 
+ * @copyright (C) 2020-2026 jtLab, Hokkaido Information University
+ *
+ * The main responsibility of this module is to keep command output
+ * free from mojibake on non-english Windows.
+ *
+ * On Windows, commands run through cmd.exe prefixed with
+ * `chcp <codepage>>nul`. The default codepage is 65001. Some commands
+ * may still use another encoding; use decodePage when necessary.
+ * Hiding the window does not guarantee a separate console.
+ *
+ * you can use option with syncExec(), execSync() and exec():
+ * decodePage: codepage which decoding
  */
 /** */
 
@@ -20,9 +24,9 @@ const __DEBUG__ = false;
 
 const { logger } = require('./jtDebugConsole');
 const child_process = require('child_process');
-const sync_exec = require('sync-exec');
 const fs = require('fs');
 const iconv = require('iconv-lite');
+const { PassThrough } = require('stream');
 const chcp = 'chcp';
 
 /**
@@ -39,8 +43,8 @@ const _defaultOptions = {
 class jtShell{
     /**
      * module initialize
-     * @param {number} [codepage] - codepage for child process 
-     * @param {string} [encoding] - character type for stdout, usually 'utf8' or 'buffer'
+     * @param {number} [codepage] - codepage for child process, default: 65001 on Windows
+     * @param {string} [encoding] - character type for stdout, usually 'utf8'
      * @param {object} [options] - default options for exec a child process
      */
     constructor(codepage = null, encoding = 'utf8', options = _defaultOptions){
@@ -58,28 +62,15 @@ class jtShell{
         this._options = this._mergeOptions(options);
 
         /**
-         * - current codepage
+         * - codepage set on the hidden console for every command
          * @type {number}
          */
-        this._codepage = 932;
-
-        /**
-         * - codepage before init
-         * @type {number}
-         */
-        this._codepageBeforeInit = this.getCurrentCodepage();
-
-        this._codepage = this._codepageBeforeInit;
-        if(codepage != this._codepage){
-            if(this.changeCodepage(codepage)){
-                this._codepage = codepage;
-            }
-        }
+        this._codepage = codepage ? codepage : 65001;
     }
 
     /**
      * merge specific options and default options
-     * @param {object} [options] 
+     * @param {object} [options]
      */
     _mergeOptions(options = {}){
         let result = options;
@@ -110,7 +101,7 @@ class jtShell{
     /**
      * change or get working directory as default
      * @param {string} dir
-     * @returns {string} current working directory 
+     * @returns {string} current working directory
      */
     cwd(dir = null){
         if(dir){
@@ -128,9 +119,18 @@ class jtShell{
     }
 
     /**
-     * change codepage
+     * build the command line that sets the codepage before the command
+     * @param {string} command - the command to run
+     * @returns {string}
+     */
+    _buildCommandLine(command){
+        return chcp + ' ' + this._codepage + '>nul & ' + command;
+    }
+
+    /**
+     * change codepage used for subsequent commands
      * @param {number} codepage
-     * @returns {boolean} - returns true if successed
+     * @returns {boolean} - returns true if the codepage is accepted by chcp
      */
     changeCodepage(codepage = null){
         let result = false;
@@ -145,20 +145,26 @@ class jtShell{
 
     /**
      * get current codepage by using chcp command
+     *  - without an argument this queries the spawned cmd.exe console
      * @param {number} [codepage]
-     * @returns {number|null} - current codepage, returns null when an error is occured
+     * @returns {number|false} - current codepage, returns false when an error is occured
      */
     getCurrentCodepage(codepage = null){
-        let result = null;
-        let cp = '';
+        let result = false;
+        let command = chcp;
         if(codepage){
-            cp = ' ' + codepage;
+            command += ' ' + codepage;
         }
-        const response = this.syncExec(chcp + cp);
-        if(response.status){
-            result = false;
-        }else{
-            result = this._parseCodepage(response.stdout);
+        const response = child_process.spawnSync(
+            'cmd.exe', ['/d', '/s', '/c', '"' + command + '"'],
+            {
+                windowsVerbatimArguments: true,
+                windowsHide: true,
+                encoding: 'buffer'
+            }
+        );
+        if(response.status === 0){
+            result = this._parseCodepage(response.stdout.toString('ascii'));
             if(!result){
                 result = false;
             }
@@ -169,76 +175,31 @@ class jtShell{
     _parseCodepage(stdout){
         let result = null;
         if(stdout){
-            const pos = stdout.lastIndexOf(' ');
-            if(pos<0){
-                result = null;
-            }else{
-                const num = stdout.substring(pos+1);
-                if(num && isNaN(num)){
-                    result = null;
-                }else{
-                    result = parseInt(num);
-                }
+            const matched = stdout.match(/\d+/g);
+            if(matched){
+                result = parseInt(matched[matched.length - 1]);
             }
         }
-        return result;
-    }
-
-    _getLineFromBuffer(buffer){
-        const buf = Buffer.from(buffer);
-        const result = {
-            line: '',
-            lineBuffer: buf,
-            buffer: buf
-        };
-        const pos_r = buf.indexOf('\r');
-        const pos_n = buf.indexOf('\n');
-        let pos = 0;
-        let nlBytes = 0;
-        if(pos_r>=0 || pos_n>=0){
-            if(pos_r<pos_n){
-                pos = pos_n;
-            }else{
-                pos = pos_r;
-            }
-            if(pos_r == pos_n - 1){
-                nlBytes = 1;
-            }
-        }
-        result.lineBuffer = Buffer.allocUnsafe(pos - nlBytes);
-        buf.copy(result.lineBuffer, 0, 0, pos - nlBytes);
-        result.buffer = Buffer.allocUnsafe(buf.length - (pos + nlBytes));
-        buf.copy(result.buffer, 0, pos + nlBytes);
-        result.line = this.transCodepage(result.lineBuffer);
         return result;
     }
 
     /**
      * codepage translation
-     * @param {string|Buffer} arg_source - translation string 
+     * @param {string|Buffer} source - translation string
      * @param {number|string} [arg_codepage] - decode from: codepage number or 'utf8'
      * @param {string} [encoding] - encode to
      * @returns {string}
      */
-    transCodepage(arg_source, arg_codepage = null, encoding = this._encoding){
-        let codepage = null;
-        let source = null;
-        if(typeof arg_source === 'object' && arg_source.hasOwnProperty('line')){
-            codepage = this._parseCodepage(arg_source.line);
-            source = arg_source.buffer;
-        }else{
-            source = arg_source;
-        }
-        if(arg_codepage){
-            codepage = arg_codepage;
-        }else if(!codepage){
+    transCodepage(source, arg_codepage = null, encoding = this._encoding){
+        let codepage = arg_codepage;
+        if(!codepage){
             codepage = this._codepage;
         }
         let cp = 'cp' + codepage;
         if(codepage == 65001 || codepage == 'utf8'){
             cp = 'utf8';
         }
-        const buf = Buffer.from(source);
+        const buf = Buffer.from(source ? source : '');
         const dec = iconv.decode(buf, cp);
         const enc = iconv.encode(dec, encoding);
         if(__DEBUG__){
@@ -252,28 +213,45 @@ class jtShell{
     }
 
     /**
+     * get the codepage for decoding from options
+     * @param {object} [options]
+     * @returns {number|string|null}
+     */
+    _decodePageFrom(options){
+        let result = null;
+        if(options && options.decodePage){
+            result = options.decodePage;
+        }
+        return result;
+    }
+
+    /**
      * wrapped execSync
      * @param {string} arg_command - the command to run
-     * @param {object} [options] - specific options
-     * @returns {Buffer|string} - stdout
+     * @param {object} [options] - specific options, `decodePage` is also accepted
+     * @returns {string} - stdout
      */
     execSync(arg_command, options = null){
-        const command = arg_command;
-        return transCodepage(this._getLineFromBuffer(child_process.execSync(command, this._mergeOptions(options))));
+        const decodePage = this._decodePageFrom(options);
+        const stdout = child_process.execSync(
+            this.isWin32() ? this._buildCommandLine(arg_command) : arg_command,
+            this._mergeOptions(Object.assign({windowsHide: true}, options))
+        );
+        return this.transCodepage(stdout, decodePage);
     }
 
     /**
      * wraped exec
      * @param {string} arg_command - the command to run
-     * @param {object} [arg_options] - specific options
-     * @param {funcrion} [arg_callback] - called with the output when process terminates, error/stdout/stderr
-     * @returns {ChildProcess} 
+     * @param {object} [arg_options] - specific options, `decodePage` is also accepted
+     * @param {function} [arg_callback] - called with the output when process terminates, error/stdout/stderr
+     * @returns {ChildProcess}
      */
     exec(arg_command, arg_options = null, arg_callback = null){
         let result = null;
         let options = null;
         let callback = null;
-        const command = '"' + chcp + '" ' + this._codepage + ' & ' + arg_command;
+        const command = this.isWin32() ? this._buildCommandLine(arg_command) : arg_command;
         if(arg_options){
             if(typeof arg_options === 'function'){
                 callback = arg_options;
@@ -288,14 +266,19 @@ class jtShell{
             options = {};
         }
 
-        options = this._mergeOptions(options);
+        const decodePage = this._decodePageFrom(options);
+        options = this._mergeOptions(Object.assign({windowsHide: true}, options));
 
         if(callback){
             result = child_process.exec(command, options, (error, stdout, stderr) => {
-                if(error){
-                    error.message = this.transCodepage(error.message);
+                if(error && error.message){
+                    error.message = this.transCodepage(error.message, decodePage);
                 }
-                callback(error, this.transCodepage(this._getLineFromBuffer(stdout)), this.transCodepage(stderr));
+                callback(
+                    error,
+                    this.transCodepage(stdout, decodePage),
+                    this.transCodepage(stderr, decodePage)
+                );
             });
         }else{
             result = child_process.exec(command, options);
@@ -304,17 +287,30 @@ class jtShell{
     }
 
     /**
+     * promisenized exec
+     * @param {string} arg_command - the command to run
+     * @param {object} [arg_options] - specific options, `decodePage` is also accepted
+     * @returns {Promise<object>} - resolves {error, stdout, stderr}, never rejects
+     */
+    execPromise(arg_command, arg_options = null){
+        return new Promise( (resolve) => {
+            this.exec(arg_command, arg_options, (error, stdout, stderr) => {
+                resolve({error: error, stdout: stdout, stderr: stderr});
+            });
+        });
+    }
+
+    /**
      * wraped spawn
+     *  - stdout/stderr of the returned object are decoded text streams
      * @param {string} arg_command - the command to run
      * @param {string[]} [arg_args] - list of string arguments
-     * @param {object} [arg_options] - specific options
-     * @returns {ChildProcess} 
+     * @param {object} [arg_options] - specific options, `decodePage` is also accepted
+     * @returns {object} - {process, stdout, stderr}
      */
     spawn(arg_command, arg_args = null, arg_options = null){
-        let result = null;
-        let args = null;
+        let args = [];
         let options = null;
-        const command = '"' + chcp + '" ' + this._codepage + ' & "' + arg_command + '"';
         if(arg_args){
             if(Array.isArray(arg_args)){
                 args = arg_args;
@@ -329,28 +325,52 @@ class jtShell{
             options = {};
         }
 
-        options = this._mergeOptions(options);
+        const decodePage = this._decodePageFrom(options);
+        options = this._mergeOptions(Object.assign({windowsHide: true}, options));
 
-        if(args){
-            result = child_process.spawn(command, args, options);
+        let process = null;
+        if(this.isWin32()){
+            const command = '"' + arg_command + '"'
+                + args.map( (arg) => ' ' + arg ).join('');
+            process = child_process.spawn(
+                'cmd.exe', ['/d', '/s', '/c', '"' + this._buildCommandLine(command) + '"'],
+                Object.assign(options, {windowsVerbatimArguments: true})
+            );
         }else{
-            result = child_process.exec(command, options);
+            process = child_process.spawn(arg_command, args, options);
+        }
+
+        // pipe stdout/stderr through the codepage translator
+        const result = {
+            process: process,
+            stdout: new PassThrough(),
+            stderr: new PassThrough()
+        };
+        for(const name of ['stdout', 'stderr']){
+            if(process[name]){
+                process[name].on('data', (data) => {
+                    result[name].write(this.transCodepage(data, decodePage));
+                });
+                process[name].on('end', () => {
+                    result[name].end();
+                });
+            }else{
+                result[name].end();
+            }
         }
         return result;
     }
 
     /**
-     * wrapped `sync-exec`
-     * @param {string} command - the command to run
-     * @param {number} [timeout] - milli-seconds to time out
-     * @param {object} [options] - specific options
-     * @returns {object} 
+     * synchronous command execution, successor of the `sync-exec` wrapper
+     * @param {string} arg_command - the command to run
+     * @param {number} [arg_timeout] - milli-seconds to time out
+     * @param {object} [arg_options] - specific options, `decodePage` is also accepted
+     * @returns {object} - {status, stdout, stderr}
      */
     syncExec(arg_command, arg_timeout = null, arg_options = null){
-        let result = {};
         let timeout = arg_timeout;
         let options = arg_options;
-        const command = '"' + chcp + '" ' + this._codepage + ' & ' + arg_command;
         if(arg_timeout && typeof arg_timeout === 'object'){
             timeout = arg_options;
             options = arg_timeout;
@@ -358,17 +378,32 @@ class jtShell{
         if(options === null){
             options = {};
         }
-        if(timeout === null){
-            result = sync_exec(command, this._mergeOptions(options));
-        }else{
-            result = sync_exec(command, timeout, this._mergeOptions(options));
+        const decodePage = this._decodePageFrom(options);
+        options = this._mergeOptions(Object.assign({windowsHide: true}, options));
+        if(timeout){
+            options.timeout = timeout;
         }
-        if(options.decodePage){
-            result.stdout = this.transCodepage(this._getLineFromBuffer(result.stdout), options.decodePage);
-            result.stderr = this.transCodepage(result.stderr, options.decodePage);
+
+        let response = null;
+        if(this.isWin32()){
+            response = child_process.spawnSync(
+                'cmd.exe', ['/d', '/s', '/c', '"' + this._buildCommandLine(arg_command) + '"'],
+                Object.assign(options, {windowsVerbatimArguments: true})
+            );
         }else{
-            result.stdout = this.transCodepage(this._getLineFromBuffer(result.stdout));
-            result.stderr = this.transCodepage(result.stderr);
+            response = child_process.spawnSync(
+                arg_command, Object.assign(options, {shell: true})
+            );
+        }
+
+        const result = {
+            status: response.status === null ? 1 : response.status,
+            stdout: this.transCodepage(response.stdout, decodePage),
+            stderr: this.transCodepage(response.stderr, decodePage)
+        };
+        if(response.error){
+            result.status = result.status ? result.status : 1;
+            result.stderr = result.stderr + response.error.message;
         }
         return result;
     }
@@ -425,6 +460,9 @@ function syncExec(arg_command, arg_timeout, arg_options){
 function exec(arg_command, arg_options, arg_callback){
     return shell.exec(arg_command, arg_options, arg_callback);
 }
+function execPromise(arg_command, arg_options){
+    return shell.execPromise(arg_command, arg_options);
+}
 function spawn(arg_command, arg_args, arg_options){
     return shell.spawn(arg_command, arg_args, arg_options);
 }
@@ -438,6 +476,7 @@ module.exports = {
     execSync,
     syncExec,
     exec,
+    execPromise,
     spawn,
     writeFileSync,
     isWin32,
