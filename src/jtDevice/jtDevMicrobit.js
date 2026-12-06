@@ -981,7 +981,7 @@ class jtDevMicrobit{
         console.log('onStateChange:', state);
     }
 
-    _onWarninge(message){
+    _onWarning(message){
         console.log('onWarning:', message);
     }
 
