@@ -80,14 +80,43 @@ node --test tests/test_device_uuid.js tests/test_websocket_repeater.js tests/tes
 
 The repeater accepts text requests; binary WebSocket messages are logged and
 ignored. Closing the repeater disconnects its existing WebSocket clients.
+Requests and replies are associated with their originating WebSocket client.
+Closing one helper connection does not stop another connected client's command
+processing or close the device UDP sockets. Device sockets and the stream viewer
+are closed when the last helper client disconnects; queued requests from closed
+clients are discarded rather than executed after they leave.
+After Tello acknowledges `streamon`, the repeater starts `asset/ffplay.exe`.
+Its output is streamed to the s3h console rather than accumulated in an
+`exec` buffer; periodic player statistics are disabled. Repeated `streamon`
+requests reuse the running viewer. A successful `streamoff` or repeater
+shutdown stops that viewer (on Windows, only its owned process tree).
+Missing executables and spawn errors fail the request; subsequent player
+errors and nonzero exits are reported in the s3h console. A successful
+`streamon` response is not a guarantee that video packets are being received.
 ARP lookup uses the operating system's ARP cache to find a device IP by MAC
 address. It does not depend on the localized entry type, and an absent cache
 entry falls back to the configured target only when ping reports it alive.
-The installed `arp` command must be available. Tello hardware and other OSes
-have not yet been validated with this version.
+Cached ARP entries also require a successful ping. After Wi-Fi association,
+host confirmation is retried for up to 45 seconds; it stops if the SSID changes
+or the interface disconnects. The jtTello Scratch extension allows 90 seconds
+for its connection request, without extending other command deadlines.
+The installed `arp` command must be available. Hardware validation of these
+connection lifecycle changes is pending; other OSes have not been validated.
 The `ping` module uses the system ping command; its raw output may be garbled
 on Japanese Windows, so connection checks use the parsed `alive` value rather
 than localized output text. The command must be available.
+Each connection attempt refreshes the Wi-Fi state and verifies the target host,
+even when device sockets already exist. SSID changes or disconnection discard
+the previous host, IP, UDP sockets, received status, and stream viewer. The
+`isAlive` request also checks host reachability rather than cached Wi-Fi state
+alone. Retrying does not overwrite the initially saved infrastructure AP.
+
+On Windows, DNS deregistration of the previous network can delay Tello IPv4
+readiness. In local comparison tests, disabling "Register this connection's
+addresses in DNS" in the Wi-Fi adapter's IPv4 advanced DNS settings eliminated
+the observed deregistration timeouts. This is an adapter-wide setting and may
+affect name-based access to this PC, especially on managed networks. Change it
+manually only if appropriate for the environment; jtS3H does not toggle it.
 
 Run `jtS3H-win32-x64\jtS3H.exe` to launch Scratch and jtS3H. The package uses
 the default Electron executable icon. Bluetooth and micro:bit BLE are disabled

@@ -8,13 +8,12 @@
  * @copyright (C) 2019-2026 jtLab, Hokkaido Information University
  */
 
-// @ToDo can not connect to WiFi AP when this client is already connected to other AP.
-/** */
-
 const iconv = require('iconv-lite');
 const ws = require('ws');
 const net = require('net');
 const dgram = require('dgram');
+const fs = require('fs');
+const path = require('path');
 const wifi = require('./jtWiFi');
 const sleep = require('./jtDevice/jtSleep');
 const { jtShell } = require('./jtShell');
@@ -209,6 +208,22 @@ class jtWebSockRepeater{
         this._mesh.connected = false;
 
         this._useInfraAP = false;
+        this._streamViewer = null;
+        this._connecting = false;
+        this._deviceCleanup = Promise.resolve(true);
+        this._wifi.event.on('disconnected', () => {
+            this.log('WiFi disconnected.');
+            this._deviceCleanup = this._closeDeviceConnection().then(async success => {
+                if(this._useInfraAP && !this._connecting && !this._watchdogTerminater &&
+                    !this._wifi.connectionState.connected){
+                    await this._wifi.connectToInfraAP();
+                }
+                return success;
+            }).catch(error => {
+                this.log('WiFi disconnect cleanup failed:', error);
+                return false;
+            });
+        });
     }
 
     addDeviceInfo(device, overWrite = false){
@@ -286,15 +301,14 @@ class jtWebSockRepeater{
                 });
                 sock.on('close', () => {
                     this.log('commsock connection close');
-                    if(this._device.socket){
-                        this._device.socket.close();
-                        this._device.socket = undefined;
+                    const remaining = [...this._commServ.clients].filter(client => client.readyState === ws.OPEN);
+                    this._commServ.connected = remaining.length > 0;
+                    if(this._commServ.sock === sock){
+                        this._commServ.sock = remaining.at(-1) || null;
                     }
-                    if(this._device.status){
-                        this._device.status.close();
-                        this._device.status = undefined;
+                    if(!this._commServ.connected){
+                        this._deviceCleanup = this._closeDeviceConnection();
                     }
-                    this._commServ.connected = false;
                 });
             });
             this._commServ.on('listening', () => {
@@ -380,8 +394,16 @@ class jtWebSockRepeater{
             'result': response.result,
             'message': response.message
         });
-        if(this._commServ.connected){
-            const res = response.sock.send(sender);
+        if(response.sock){
+            if(response.sock.readyState === ws.OPEN){
+                response.sock.send(sender, error => {
+                    if(error){
+                        this.log('helper response send failed:', response.commID, error);
+                    }
+                });
+            }else{
+                this.log('helper response discarded: requesting client disconnected:', response.commID);
+            }
         }
         return sender;
     }
@@ -422,8 +444,13 @@ class jtWebSockRepeater{
     async start(){
         this._watchdogTerminater = false;
         while(await this.waitRequest()){
-            if(this._commServ.connected){
-                await this.handleCommands(this.request);
+            const request = this.request;
+            if(request){
+                if(request.sock.readyState === ws.OPEN){
+                    await this.handleCommands(request);
+                }else{
+                    this.log('request discarded: requesting client disconnected:', request.commID);
+                }
             }
         }
     }
@@ -444,16 +471,8 @@ class jtWebSockRepeater{
     async stop(){
         await this.rejectRequests();
         this._watchdogTerminater = true;
-        try{
-            await this._device.socket.close();
-            this.log('socket closed:');
-            await this._device.status.close();
-            this.log('status closed:');
-            this._device.socket = undefined;
-            this._device.status = undefined;
-        }catch(maleCatch){
-//            this.log(maleCatch);
-        }
+        await this._deviceCleanup;
+        await this._closeDeviceConnection();
         await this._wifi.disconnect();
         this.log('all sockets are disconnected.');
     }
@@ -463,6 +482,67 @@ class jtWebSockRepeater{
         for(const client of this._commServ.clients){
             client.terminate();
         }
+    }
+
+    async startStreamViewer(){
+        if(this._streamViewer){
+            return;
+        }
+        const executable = path.join(this._app.getAppPath(), 'asset', 'ffplay.exe');
+        fs.accessSync(executable, fs.constants.F_OK);
+        const invoker = new jtShell(65001, 'utf8');
+        const viewer = invoker.spawn(executable, [
+            '-nostats', '-probesize', '32', '-i', 'udp://0.0.0.0:11111',
+            '-framerate', '30'
+        ]);
+        this._streamViewer = viewer;
+        for(const name of ['stdout', 'stderr']){
+            viewer[name].on('data', data => this.log('ffplay ' + name + ':', data.toString()));
+        }
+        viewer.process.on('error', error => this.log('ffplay process error:', error));
+        viewer.closed = new Promise(resolve => {
+            viewer.process.once('close', (code, signal) => {
+                if(this._streamViewer === viewer){
+                    this._streamViewer = null;
+                }
+                if(!viewer.stopping && code !== 0){
+                    this.log('ffplay failed:', 'exit code', code, 'signal', signal);
+                }
+                resolve();
+            });
+        });
+        await new Promise((resolve, reject) => {
+            viewer.process.once('spawn', resolve);
+            viewer.process.once('error', reject);
+        });
+        this.log(executable + ' was started as Stream Viewer');
+    }
+
+    async stopStreamViewer(){
+        const viewer = this._streamViewer;
+        if(!viewer){
+            return;
+        }
+        if(viewer.process.exitCode != null || viewer.process.signalCode != null){
+            await viewer.closed;
+            return;
+        }
+        viewer.stopping = true;
+        if(process.platform === 'win32'){
+            // jtShell starts cmd.exe; stop its owned ffplay child as well.
+            const result = await new jtShell(65001, 'utf8').execPromise(
+                'taskkill /PID ' + viewer.process.pid + ' /T /F'
+            );
+            if(result.error && this._streamViewer === viewer){
+                viewer.stopping = false;
+                this.log('ffplay stop failed:', result.stderr, result.stdout);
+                throw result.error;
+            }
+        }else if(!viewer.process.kill()){
+            viewer.stopping = false;
+            throw new Error('Could not stop ffplay process ' + viewer.process.pid);
+        }
+        await viewer.closed;
     }
 
     async sendCommand(req){
@@ -494,14 +574,9 @@ class jtWebSockRepeater{
                         }
                     }
                 } else if(req.command === 'streamon' && response.message === 'ok'){
-                    const invoker = new jtShell(65001, 'utf8');
-                    const cwd = this._app.getAppPath();
-                    invoker.exec('"' + cwd + '\\asset\\ffplay" -probesize 32 -i udp://0.0.0.0:11111 -framerate 30', (error) => {
-                        if(error){
-                            this.log(error);
-                        }
-                    });
-                    this.log('"' + cwd + '\\asset\\ffplay" -probesize 32 -i udp://0.0.0.0:11111 -framerate 30 was invoked as Stream Viewer');
+                    await this.startStreamViewer();
+                } else if(req.command === 'streamoff' && response.message === 'ok'){
+                    await this.stopStreamViewer();
                 } else if(response.message == 'error'){
                     response.result = false;
                 }
@@ -511,7 +586,11 @@ class jtWebSockRepeater{
             }
         }catch(e){
             this.log('device command send error:', e);
+            response.result = false;
             response.message = 'device command send error';
+            if(req.command === 'streamon' || req.command === 'streamoff'){
+                response.message = 'Stream Viewer failed: ' + e.message;
+            }
         }
         return response;
     }
@@ -610,14 +689,34 @@ class jtWebSockRepeater{
         }else if(command == 'isAlive'){
             response.result = false;
             response.message = 'disconnected';
-            this.log('isAlive:', this._wifi.connectionState);
             try{
+                await this._wifi.refreshIfaceState();
+                await this._deviceCleanup;
                 if(this._wifi.connectionState.connected && 
-                   this._wifi.connectionState.network.ssid === this._device.ssid){
-                    response.result = true;
-                    response.message = 'connected';
+                   this._wifi.connectionState.network.ssid === this._device.ssid &&
+                   this._wifi.connectionState.network.host &&
+                   this._device.socket && this._device.socket.ready &&
+                   this._device.status && this._device.status.ready){
+                    const ping = await new NetUtil().ping(this._device.ip);
+                    await this._wifi.refreshIfaceState();
+                    if(ping && ping.alive && this._wifi.connectionState.connected &&
+                        this._wifi.connectionState.network.ssid === this._device.ssid &&
+                        this._wifi.connectionState.network.host &&
+                        this._device.socket && this._device.socket.ready &&
+                        this._device.status && this._device.status.ready){
+                        response.result = true;
+                        response.message = 'connected';
+                    }
                 }
-            }catch(e){}
+                if(!response.result){
+                    this._wifi.stop();
+                    await this._closeDeviceConnection();
+                }
+            }catch(e){
+                this.log('isAlive failed:', e);
+                this._wifi.stop();
+                await this._closeDeviceConnection();
+            }
         }
         return response;
     }
@@ -758,153 +857,200 @@ class jtWebSockRepeater{
         return response;
     }
 
+    async _closeDeviceConnection(device = this._device){
+        const sockets = [device.socket, device.status].filter(Boolean);
+        device.socket = undefined;
+        device.status = undefined;
+        device.ip = '';
+        const closing = sockets.map(socket => {
+            socket.ready = false;
+            return new Promise(resolve => {
+                try{
+                    socket.close(() => resolve(true));
+                }catch(error){
+                    if(error.code === 'ERR_SOCKET_DGRAM_NOT_RUNNING'){
+                        this.log('device socket already closed');
+                        resolve(true);
+                    }else{
+                        this.log('device socket close failed:', error);
+                        resolve(false);
+                    }
+                }
+            });
+        });
+        closing.push(this.stopStreamViewer().then(() => true, error => {
+            this.log('device viewer cleanup failed:', error);
+            return false;
+        }));
+        return (await Promise.all(closing)).every(Boolean);
+    }
+
+    async _bindDeviceSocket(socket, port, name){
+        socket.ready = false;
+        return new Promise(resolve => {
+            let settled = false;
+            const finish = success => {
+                if(!settled){
+                    settled = true;
+                    clearTimeout(timer);
+                    resolve(success);
+                }
+            };
+            const timer = setTimeout(() => {
+                this.log(name + ' socket bind timed out:', port);
+                finish(false);
+            }, 5000);
+            socket.once('listening', () => {
+                if(!settled){
+                    const address = socket.address();
+                    this.log(`${name} is listening at ${address.address}:${address.port}`);
+                    socket.ready = true;
+                    finish(true);
+                }
+            });
+            socket.on('error', error => {
+                socket.ready = false;
+                this.log(name + ' socket error:', error);
+                finish(false);
+            });
+            try{
+                socket.bind(port);
+            }catch(error){
+                this.log(name + ' socket bind failed:', error);
+                finish(false);
+            }
+        });
+    }
+
     async connect(response, deviceName = null){
-        let device = this._device;
-        let count = 0;
+        response.result = false;
+        this._connecting = true;
+        try{
+            let device = this._device;
+            this.log('start connect sequence');
+            await this._wifi.refreshIfaceState();
+            if(!(await this._deviceCleanup)){
+                response.message = 'previous device connection cleanup failed';
+                return response;
+            }
 
-        this.log('start connect sequence');
-
-        if(this._wifi.isConnectedToInfraAP()){
-            await this._wifi.disconnect();
-            this._useInfraAP = true;
-        }
-
-        if(deviceName && deviceName != device.name){
-            device = this._devices.find( value => (value.name == deviceName));
-            if(device){
-                this.log('switch to new device info:');
+            if(deviceName && deviceName != device.name){
+                const nextDevice = this._devices.find(value => value.name == deviceName);
+                if(!nextDevice){
+                    response.message = 'device info: ' + deviceName + ' not found';
+                    return response;
+                }
+                if(!(await this._closeDeviceConnection(device))){
+                    response.message = 'previous device connection cleanup failed';
+                    return response;
+                }
+                device = nextDevice;
                 this._device = device;
+                this.log('switch to new device info:');
             }else{
-                response.message = 'device info: ' + deviceName + ' not found';
-                return response;
+                this.log('reuse device info.');
             }
-        }else{
-            this.log('reuse device info.');
-        }
 
-        // connect WiFi direct
-        if(device.ssid != deviceName && !this._wifi.connectionState.connected){
-            this.log('tring to establish wifi connection.');
-            // init WiFi
-            if(count = await this._wifi.init(false)){
+            // Confirm the target even when Windows or UDP sockets look connected.
+            if(device.ssid != deviceName){
+                const count = await this._wifi.init(false, device.ssid);
+                if(!count){
+                    await this._closeDeviceConnection();
+                    response.message = 'WiFi down';
+                    return response;
+                }
                 this.log('WiFi found ' + count + ' APs');
-            }else{
-                response.message = 'WiFi down';
-                return response;
-            }
-
-            // connect WiFi AP
-            this.log('try to WiFi direct connect:', device.ssid);
-            const network = await this._wifi.lookup(device.ssid);
-            if(network){
+                if(this._wifi.isConnectedToInfraAP()){
+                    this._useInfraAP = true;
+                }
+                this.log('try to WiFi direct connect:', device.ssid);
+                const network = await this._wifi.lookup(device.ssid);
+                if(!network){
+                    await this._closeDeviceConnection();
+                    response.message = 'WiFi direct connect: ' + device.ssid + ' not found';
+                    return response;
+                }
                 const connectResult = await this._wifi.connect(network, '192.168.10.1');
-                if(connectResult.success){
-                    device.mac = this._wifi.connectionState.network.mac;
-                    device.ip = this._wifi.connectionState.network.ip;
-                    this.log('IP: ' + device.ip + " -> " + connectResult.msg);
-                }else{
+                if(!(await this._deviceCleanup)){
+                    response.message = 'previous device connection cleanup failed';
+                    return response;
+                }
+                if(!connectResult.success){
+                    await this._closeDeviceConnection();
                     response.message = 'WiFi direct connect: ' + device.ssid + ' ' + connectResult.msg;
                     return response;
                 }
-                this._wifi.event.once('disconnected', () => {
-                    this.log('WiFi disconnected.');
-                    /**
-                     * @todo can't handle commands because there is no request.sock object
-                     */
-                    /*
-                    this.handleCommands({
-                        'commID': 0,
-                        'target': 'client',
-                        'type': 'notify',
-                        'result': false,
-                        'message': 'WiFi disconnected'
-                    });*/
-                    if(this._useInfraAP){
-                        this._wifi.connectToInfraAP();
+                if(device.ip && device.ip !== this._wifi.connectionState.network.ip){
+                    if(!(await this._closeDeviceConnection())){
+                        response.message = 'previous device connection cleanup failed';
+                        return response;
                     }
-                });
-            }else{
-                response.message = 'WiFi direct connect: ' + device.ssid + ' not found';
-                return response;
-            }
-        }else{
-            this.log('wifi connection is already established.');
-        }
-
-        // make socket
-        if(device.socket === undefined || device.socket.ready === undefined || !device.socket.ready){
-            this.log('device.socket === undefined:', device.socket === undefined);
-            if(device.socket){
-                this.log('device.socket.ready === undefined:', device.socket.ready === undefined);
-                if(device.socket.ready){
-                    this.log('!device.socket.ready:', !device.socket.ready);
                 }
+                device.mac = this._wifi.connectionState.network.mac;
+                device.ip = this._wifi.connectionState.network.ip;
+                this.log('IP: ' + device.ip + ' -> ' + connectResult.msg);
             }
-            this.log('tring to establish devSock.');
-            if(typeof device.via.udp !== 'undefined'){
-            //devSock
-                device.socket = dgram.createSocket('udp4');
-                device.socket.responseQue = [];
 
-                device.socket.on(
-                    'message', (msg, rinfo) => {
-                        //ToDo: rinfo back {address,family,port,size} from sender device
-                        //this.log('devSock onMessage:', msg);
-                        device.socket.responseQue.push(msg.toString());
-                    }
-                );
-                device.socket.on(
-                    'listening', () => {
-                        const address = device.socket.address();
-                        this.log(`devSock is listening at ${address.address}:${address.port}`);
-                        device.socket.ready = true;
-                    }
-                );
-                device.socket.bind(device.via.udp);
-                await sleep.wait(5000, 10, async () => { return device.socket.ready; });
-
-                //devStatus
-                device.status = dgram.createSocket('udp4');
-                device.status.status = {};
-
-                device.status.on(
-                    'message', (msg, rinfo) => {
-                        //ToDo: rinfo back {address,family,port,size} from sender device
-                        //this.log('devStatus onMessage:', msg);
-                        //device.status.responseQue.push(msg.toString());
-                        const status = msg.toString().split(';');
-                        for(let i=0; i<status.length; i++){
-                            const data = status[i].split(':');
-                            if(data[1] !== undefined){
-                                device.status.status[data[0]] = parseInt(data[1]);
-                            }
-                        }
-                        //this.log(device.status.status);
-                    }
-                );
-                device.status.on(
-                    'listening', () => {
-                        const address = device.status.address();
-                        this.log(`devStatus is listening at ${address.address}:${address.port}`);
-                        device.status.ready = true;
-                    }
-                );
-                device.status.bind(device.downstream[0].udp);
-                await sleep.wait(5000, 10, async () => { return device.status.ready; });
-
+            if(device.socket && device.socket.ready && device.status && device.status.ready){
+                this.log('device sockets are already established.');
                 response.result = true;
                 response.message = 'ok';
-                //this.log(device);
-            }else{
-                this.log('devServ UDP datagram undefined');
                 return response;
             }
-        }else{
-            this.log('device sockets are already established.');
+            const ip = device.ip;
+            if(!(await this._closeDeviceConnection())){
+                response.message = 'previous device connection cleanup failed';
+                return response;
+            }
+            device.ip = ip;
+            if(typeof device.via.udp === 'undefined'){
+                response.message = 'device UDP port is undefined';
+                this.log(response.message);
+                return response;
+            }
+            const socket = dgram.createSocket('udp4');
+            device.socket = socket;
+            socket.responseQue = [];
+            socket.on('message', msg => socket.responseQue.push(msg.toString()));
+            if(!(await this._bindDeviceSocket(socket, device.via.udp, 'devSock'))){
+                await this._closeDeviceConnection();
+                response.message = 'device command socket could not be opened';
+                return response;
+            }
+            const statusSocket = dgram.createSocket('udp4');
+            device.status = statusSocket;
+            statusSocket.status = {};
+            statusSocket.on('message', msg => {
+                const status = msg.toString().split(';');
+                for(let i = 0; i < status.length; i++){
+                    const data = status[i].split(':');
+                    if(data[1] !== undefined){
+                        statusSocket.status[data[0]] = parseInt(data[1]);
+                    }
+                }
+            });
+            if(!(await this._bindDeviceSocket(statusSocket, device.downstream[0].udp, 'devStatus'))){
+                await this._closeDeviceConnection();
+                response.message = 'device status socket could not be opened';
+                return response;
+            }
+            await this._deviceCleanup;
+            if(device.socket !== socket || !socket.ready || device.status !== statusSocket || !statusSocket.ready){
+                response.message = 'device disconnected while opening sockets';
+                return response;
+            }
             response.result = true;
             response.message = 'ok';
+            return response;
+        }catch(error){
+            this.log('device connection failed:', error);
+            await this._closeDeviceConnection();
+            response.result = false;
+            response.message = 'device connection failed: ' + error.message;
+            return response;
+        }finally{
+            this._connecting = false;
         }
-        return response;
     }
 
     responseReady(sock){

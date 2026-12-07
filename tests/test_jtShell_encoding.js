@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const childProcess = require('node:child_process');
+const {once} = require('node:events');
 const Module = require('node:module');
 const test = require('node:test');
 
@@ -10,6 +12,10 @@ function loadShell(execError = null) {
     const mocks = {
         './jtDebugConsole': {logger: {log: () => {}}},
         child_process: {
+            spawn: () => childProcess.spawn(process.execPath, [
+                '-e',
+                'process.stdout.write("x".repeat(2097152)); process.stderr.write("y".repeat(2097152));'
+            ]),
             spawnSync: () => ({
                 status: 0,
                 stdout: japaneseCp932,
@@ -81,4 +87,17 @@ test('exec passes command failures to callers', async () => {
             }
         });
     });
+});
+
+test('spawn streams multi-megabyte output without exec buffering', async () => {
+    const {shell} = loadShell();
+    const child = shell.spawn('fixture');
+    let stdoutLength = 0;
+    let stderrLength = 0;
+    child.stdout.on('data', data => { stdoutLength += data.length; });
+    child.stderr.on('data', data => { stderrLength += data.length; });
+    const [code] = await once(child.process, 'close');
+    assert.equal(code, 0);
+    assert.equal(stdoutLength, 2097152);
+    assert.equal(stderrLength, 2097152);
 });

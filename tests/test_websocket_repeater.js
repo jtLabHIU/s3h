@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const {EventEmitter, once} = require('node:events');
 const Module = require('node:module');
+const path = require('node:path');
+const {PassThrough} = require('node:stream');
 const test = require('node:test');
 const WebSocket = require('ws');
 
@@ -15,20 +17,23 @@ async function waitFor(predicate) {
     throw new Error('Timed out waiting for the repeater');
 }
 
-async function createRepeater(t, overrides = {}) {
+async function createRepeater(t, overrides = {}, {runSequencer = false} = {}) {
     const meshSocket = new EventEmitter();
     const originalLoad = Module._load;
     const mocks = {
-        './jtWiFi': class {},
-        './jtDevice/jtSleep': {
-            wait: async (timeout, interval, predicate) => {
-                for (let elapsed = 0; elapsed < timeout; elapsed += interval) {
-                    if (await predicate()) return true;
+        './jtWiFi': class {
+            constructor() { this.event = new EventEmitter(); }
+        },
+        './jtDevice/jtSleep': Object.assign(delay, {
+            wait: async (timeout, interval, predicate, terminate = async () => false) => {
+                for (let elapsed = 0; timeout === 0 || elapsed < timeout; elapsed += interval) {
                     await delay(interval);
+                    if (await predicate()) return true;
+                    if (await terminate()) return false;
                 }
                 return false;
             }
-        },
+        }),
         './jtShell': {jtShell: {}},
         './jtDebugConsole': {logger: {}},
         './jtMesh': {meshServer: {}},
@@ -62,21 +67,32 @@ async function createRepeater(t, overrides = {}) {
     const logs = [];
     repeater._portComm = 0;
     repeater.log = (...args) => logs.push(args.join(' '));
-    repeater.start = () => {};
+    let sequencer;
+    const start = repeater.start.bind(repeater);
+    repeater.start = runSequencer ? () => {
+        sequencer = start();
+        return sequencer;
+    } : () => {};
     let stopped = false;
-    repeater.stop = async () => { stopped = true; };
+    repeater.stop = async () => {
+        repeater._watchdogTerminater = true;
+        stopped = true;
+    };
     assert.equal(await repeater.init(), true);
     const server = repeater._commServ;
     const clients = [];
     let closed = false;
     server.on('close', () => { closed = true; });
     t.after(async () => {
+        repeater._requestQue.length = 0;
+        repeater._watchdogTerminater = true;
         for (const client of clients) client.terminate();
         if (!closed) {
             const serverClosed = once(server, 'close');
             server.close();
             await serverClosed;
         }
+        if (sequencer) await sequencer;
     });
 
     async function connect() {
@@ -167,4 +183,325 @@ test('closing the repeater disconnects all clients and runs server cleanup', asy
     repeater.close();
     await Promise.all([firstClosed, secondClosed, serverClosed]);
     assert.equal(isStopped(), true);
+});
+
+for (const closing of ['older', 'newer']) {
+    test(`closing the ${closing} helper connection keeps the other client's sequencer and sockets alive`, async t => {
+        const {repeater, connect, logs} = await createRepeater(t, {}, {runSequencer: true});
+        const first = await connect();
+        const second = await connect();
+        let socketCloses = 0;
+        repeater._device.socket = {ready: true, close() { socketCloses++; }};
+        repeater._device.status = {ready: true, close() { socketCloses++; }};
+        const disconnected = closing === 'older' ? first : second;
+        const remaining = closing === 'older' ? second : first;
+        const closed = once(disconnected, 'close');
+        disconnected.close();
+        await closed;
+        await waitFor(() => logs.includes('commsock connection close'));
+        const response = once(remaining, 'message');
+        remaining.send('42:module:sync:terminate');
+        await Promise.race([
+            response,
+            delay(1000).then(() => { throw new Error('Remaining helper client received no reply'); })
+        ]);
+        assert.deepEqual(JSON.parse((await response)[0]), {commID: 42, result: true, message: 'OK'});
+        assert.equal(socketCloses, 0);
+        assert.equal(repeater._commServ.connected, true);
+        // Avoid leaving a fake asynchronous close pending during teardown.
+        repeater._device.socket = undefined;
+        repeater._device.status = undefined;
+    });
+}
+
+test('the sequencer skips queued requests from a disconnected client and continues serving others', async t => {
+    const {repeater, connect, logs} = await createRepeater(t, {}, {runSequencer: true});
+    const first = await connect();
+    const second = await connect();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    t.after(() => release());
+    const executed = [];
+    repeater.execModuleCommand = async request => {
+        executed.push(request.commID);
+        if (request.commID === '1') await gate;
+        return {...request, result: true, message: 'OK'};
+    };
+    first.send('1:module:sync:terminate');
+    await waitFor(() => executed.length === 1);
+    second.send('2:module:sync:terminate');
+    await waitFor(() => repeater.requestQue.length === 1);
+    second.close();
+    await waitFor(() => logs.includes('commsock connection close'));
+    release();
+    await waitFor(() => repeater.requestQue.length === 0);
+    const response = once(first, 'message');
+    first.send('3:module:sync:terminate');
+    await Promise.race([
+        response,
+        delay(1000).then(() => { throw new Error('Sequencer did not continue after a client closed'); })
+    ]);
+    await waitFor(() => executed.includes('3'));
+    assert.deepEqual(executed, ['1', '3']);
+});
+
+async function createConnectionRepeater(t, {reachable = true, bindError = false, realSockets = false, onPing = null} = {}) {
+    const sockets = [];
+    let connectCalls = 0;
+    class WiFi {
+        constructor() {
+            this.event = new EventEmitter();
+            this.connectionState = {connected: true, network: {ssid: 'Internet', ip: null, host: null}};
+        }
+        async refreshIfaceState() {}
+        isConnectedToInfraAP() { return false; }
+        async init() { return 1; }
+        async lookup(ssid) { return {ssid, mac: '60:60:1f:d2:d5:55'}; }
+        async connect(network) {
+            connectCalls++;
+            if (!reachable) return {success: false, msg: 'host unavailable'};
+            this.connectionState = {
+                connected: true, network: {...network, ip: '192.168.10.1', host: {}}
+            };
+            return {success: true, msg: 'connected'};
+        }
+        stop() { this.connectionState.network.host = null; }
+    }
+    const fixture = await createRepeater(t, {
+        './jtWiFi': WiFi,
+        './jtNetUtil': class {
+            async ping() {
+                if (onPing) onPing();
+                return {alive: reachable};
+            }
+        },
+        dgram: realSockets ? require('node:dgram') : {createSocket: () => {
+            const socket = new EventEmitter();
+            socket.bind = port => {
+                socket.port = port;
+                process.nextTick(() => socket.emit(bindError ? 'error' : 'listening',
+                    bindError ? new Error('address already in use') : undefined));
+            };
+            socket.address = () => ({address: '0.0.0.0', port: socket.port});
+            socket.close = callback => {
+                socket.closed = true;
+                if (callback) process.nextTick(callback);
+            };
+            sockets.push(socket);
+            return socket;
+        }}
+    });
+    const {repeater} = fixture;
+    repeater._device = {
+        name: 'test', ssid: 'Tello', ip: '192.168.10.1',
+        via: {udp: 8889}, downstream: [{udp: 8890}],
+        socket: {ready: true, close(callback) { this.closed = true; if (callback) callback(); }},
+        status: {ready: true, close(callback) { this.closed = true; if (callback) callback(); }}
+    };
+    return {...fixture, sockets, getConnectCalls: () => connectCalls};
+}
+
+test('a different SSID and old sockets cannot make connect return success', async t => {
+    const {repeater, getConnectCalls} = await createConnectionRepeater(t, {reachable: false});
+    const socket = repeater._device.socket;
+    const status = repeater._device.status;
+    const result = await repeater.connect({result: false}, 'test');
+    assert.equal(result.result, false);
+    assert.equal(getConnectCalls(), 1);
+    assert.equal(socket.closed, true);
+    assert.equal(status.closed, true);
+    assert.equal(repeater._device.ip, '');
+});
+
+test('Wi-Fi loss closes both sockets and subsequent connect creates fresh sockets', async t => {
+    const {repeater, sockets} = await createConnectionRepeater(t);
+    const oldSocket = repeater._device.socket;
+    const oldStatus = repeater._device.status;
+    repeater._wifi.connectionState = {connected: false, network: {ssid: null, host: null, ip: null}};
+    repeater._wifi.event.emit('disconnected');
+    await waitFor(() => oldSocket.closed && oldStatus.closed);
+    const result = await repeater.connect({result: false}, 'test');
+    assert.equal(result.result, true);
+    assert.equal(sockets.length, 2);
+    assert.notEqual(repeater._device.socket, oldSocket);
+    assert.notEqual(repeater._device.status, oldStatus);
+    assert.deepEqual(repeater._device.status.status, {});
+});
+
+test('isAlive fails and discards sockets when an apparently connected host is unreachable', async t => {
+    const {repeater} = await createConnectionRepeater(t, {reachable: false});
+    repeater._wifi.connectionState = {
+        connected: true, network: {ssid: 'Tello', ip: '192.168.10.1', host: {}}
+    };
+    const result = await repeater.execModuleCommand({command: 'isAlive'});
+    assert.equal(result.result, false);
+    assert.equal(repeater._device.socket, undefined);
+    assert.equal(repeater._device.status, undefined);
+    assert.equal(repeater._wifi.connectionState.network.host, null);
+});
+
+test('UDP bind failure is reported instead of a successful connection', async t => {
+    const {repeater} = await createConnectionRepeater(t, {bindError: true});
+    repeater._device.socket = undefined;
+    repeater._device.status = undefined;
+    const result = await repeater.connect({result: false}, 'test');
+    assert.equal(result.result, false);
+    assert.match(result.message, /socket/i);
+    assert.equal(repeater._device.socket, undefined);
+    assert.equal(repeater._device.status, undefined);
+});
+
+test('a late successful ping does not override disconnection during isAlive', async t => {
+    const {repeater} = await createConnectionRepeater(t, {
+        onPing: () => repeater._wifi.event.emit('disconnected')
+    });
+    repeater._wifi.connectionState = {
+        connected: true, network: {ssid: 'Tello', ip: '192.168.10.1', host: {}}
+    };
+    const result = await repeater.execModuleCommand({command: 'isAlive'});
+    assert.equal(result.result, false);
+    assert.equal(repeater._device.socket, undefined);
+    assert.equal(repeater._device.status, undefined);
+});
+
+test('disconnect releases real UDP ports and reconnect can bind them again', async t => {
+    const {repeater} = await createConnectionRepeater(t, {realSockets: true});
+    t.after(() => repeater._closeDeviceConnection());
+    repeater._wifi.event.emit('disconnected');
+    await repeater._deviceCleanup;
+    repeater._device.via.udp = 0;
+    repeater._device.downstream[0].udp = 0;
+    assert.equal((await repeater.connect({result: false}, 'test')).result, true);
+    const commandSocket = repeater._device.socket;
+    const statusSocket = repeater._device.status;
+    repeater._device.via.udp = commandSocket.address().port;
+    repeater._device.downstream[0].udp = statusSocket.address().port;
+    assert.equal((await repeater.execModuleCommand({command: 'isAlive'})).result, true);
+    repeater._wifi.event.emit('disconnected');
+    await repeater._deviceCleanup;
+    assert.throws(() => commandSocket.address(), {code: 'ERR_SOCKET_DGRAM_NOT_RUNNING'});
+    assert.throws(() => statusSocket.address(), {code: 'ERR_SOCKET_DGRAM_NOT_RUNNING'});
+    assert.equal((await repeater.connect({result: false}, 'test')).result, true);
+    assert.equal(repeater._device.socket.address().port, repeater._device.via.udp);
+    assert.equal(repeater._device.status.address().port, repeater._device.downstream[0].udp);
+});
+
+async function createViewerRepeater(t, {missing = false, spawnError = null, stopError = null} = {}) {
+    const children = [];
+    const commands = [];
+    const spawns = [];
+    const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
+    Object.defineProperty(process, 'platform', {value: 'win32'});
+    t.after(() => Object.defineProperty(process, 'platform', originalPlatform));
+    class Shell {
+        spawn(executable, args) {
+            spawns.push({executable, args});
+            const child = new EventEmitter();
+            child.pid = 1234 + children.length;
+            const viewer = {process: child, stdout: new PassThrough(), stderr: new PassThrough()};
+            children.push(viewer);
+            process.nextTick(() => {
+                if (spawnError) {
+                    child.emit('error', spawnError);
+                    child.emit('close', -1, null);
+                } else {
+                    child.emit('spawn');
+                }
+            });
+            return viewer;
+        }
+        async execPromise(command) {
+            commands.push(command);
+            if (!stopError) {
+                children.at(-1).process.emit('close', 1, null);
+            }
+            return {error: stopError, stdout: '', stderr: stopError ? 'access denied' : ''};
+        }
+    }
+    const fixture = await createRepeater(t, {
+        './jtShell': {jtShell: Shell},
+        fs: {
+            constants: {F_OK: 0},
+            accessSync: () => {
+                if (missing) throw new Error('ffplay.exe not found');
+            }
+        }
+    });
+    fixture.repeater._device = {ip: '192.168.10.1', port: {udp: 8889}, socket: {send: async () => {}}};
+    fixture.repeater.popResponse = async () => 'ok';
+    return {...fixture, children, commands, spawns};
+}
+
+test('streamon drains output above exec maxBuffer and reuses the viewer', async t => {
+    const {repeater, children, spawns, logs} = await createViewerRepeater(t);
+    assert.equal((await repeater.sendCommand({command: 'streamon'})).result, true);
+    const viewer = children[0];
+    for (const name of ['stdout', 'stderr']) {
+        for (let count = 0; count < 40; count++) {
+            assert.equal(viewer[name].write(Buffer.alloc(65536, 120)), true);
+        }
+        assert.equal(viewer[name].readableLength, 0);
+    }
+    assert.equal(logs.filter(line => line.startsWith('ffplay stdout:')).length, 40);
+    assert.equal(logs.filter(line => line.startsWith('ffplay stderr:')).length, 40);
+    assert.equal((await repeater.sendCommand({command: 'streamon'})).result, true);
+    assert.equal(spawns.length, 1);
+    assert.equal(spawns[0].executable, path.join('.', 'asset', 'ffplay.exe'));
+    assert.ok(spawns[0].args.includes('udp://0.0.0.0:11111'));
+    assert.ok(spawns[0].args.includes('-nostats'));
+    viewer.process.emit('close', 7, null);
+    assert.ok(logs.some(line => line.includes('ffplay failed: exit code 7')));
+    await repeater.sendCommand({command: 'streamon'});
+    assert.equal(spawns.length, 2);
+});
+
+test('streamoff and shutdown stop only the owned viewer tree', async t => {
+    const {repeater, commands} = await createViewerRepeater(t);
+    await repeater.sendCommand({command: 'streamon'});
+    assert.equal((await repeater.sendCommand({command: 'streamoff'})).result, true);
+    assert.equal(repeater._streamViewer, null);
+    await repeater.sendCommand({command: 'streamon'});
+    repeater._wifi.disconnect = async () => {};
+    await Object.getPrototypeOf(repeater).stop.call(repeater);
+    assert.equal(repeater._streamViewer, null);
+    assert.deepEqual(commands, ['taskkill /PID 1234 /T /F', 'taskkill /PID 1235 /T /F']);
+});
+
+test('a timed-out streamoff leaves the viewer running', async t => {
+    const {repeater, commands} = await createViewerRepeater(t);
+    await repeater.sendCommand({command: 'streamon'});
+    repeater.popResponse = async () => false;
+    assert.equal((await repeater.sendCommand({command: 'streamoff'})).result, false);
+    assert.ok(repeater._streamViewer);
+    assert.deepEqual(commands, []);
+});
+
+test('an exited viewer is not targeted while its streams finish closing', async t => {
+    const {repeater, children, commands} = await createViewerRepeater(t);
+    await repeater.sendCommand({command: 'streamon'});
+    children[0].process.exitCode = 0;
+    const stopping = repeater.stopStreamViewer();
+    children[0].process.emit('close', 0, null);
+    await stopping;
+    assert.deepEqual(commands, []);
+    assert.equal(repeater._streamViewer, null);
+});
+
+test('missing ffplay, spawn errors and stop errors fail the command explicitly', async t => {
+    for (const options of [
+        {missing: true},
+        {spawnError: new Error('spawn failed')},
+        {stopError: new Error('stop failed')}
+    ]) {
+        await t.test(JSON.stringify(options), async t => {
+            const {repeater, logs} = await createViewerRepeater(t, options);
+            let response = await repeater.sendCommand({command: 'streamon'});
+            if (options.stopError) {
+                response = await repeater.sendCommand({command: 'streamoff'});
+            }
+            assert.equal(response.result, false);
+            assert.match(response.message, /^Stream Viewer failed:/);
+            assert.ok(logs.some(line => line.includes('device command send error:')));
+        });
+    }
 });

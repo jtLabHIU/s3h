@@ -30,6 +30,7 @@ const unsupportedMsg = 'Wi-Fi operations are supported on Windows only';
 /** confirmation polling for connect/disconnect: interval & tries */
 const confirmInterval = 500;
 const confirmTries = 20;
+const hostConfirmTimeout = 45000;
 
 /**
  * - Network:
@@ -107,10 +108,10 @@ class jtWiFi{
         this._watchdog = null;
 
         /**
-         * reentrancy guard for refreshIfaceState()
-         * @type {boolean}
+         * pending interface refresh
+         * @type {Promise<boolean>|null}
          */
-        this._refreshing = false;
+        this._refreshing = null;
 
         /**
          * Access Point information
@@ -155,6 +156,7 @@ class jtWiFi{
          * @type {Network|null}
          */
         this._infraAP = null;
+        this._initialized = false;
 
         this.event = new EventEmitter;
     }
@@ -184,9 +186,10 @@ class jtWiFi{
     /**
      * initialize WiFi connector and scan APs
      * @param {boolean} debug - debug mode
+     * @param {string|null} targetSSID - direct device network, not an infrastructure AP
      * @returns {number} - number of APs
      */
-    async init(debug = true){
+    async init(debug = true, targetSSID = null){
         this._debug = debug;
         if(!shell.isWin32()){
             this._notSupported();
@@ -204,12 +207,16 @@ class jtWiFi{
         const result = await this.scan();
 
         const state = await this._queryIfaceState();
-        if(state.connection === 'connected'){
-            this._infraAP = await this.getPassword({
-                ssid: state.ssid,
-                mac: (await this.lookup(state.ssid)).mac,
-                ip: null
-            });
+        if(!this._initialized && state.success){
+            if(state.connection === 'connected' && state.ssid !== targetSSID){
+                const network = await this.lookup(state.ssid);
+                this._infraAP = await this.getPassword({
+                    ssid: state.ssid,
+                    mac: network ? network.mac : null,
+                    ip: null
+                });
+            }
+            this._initialized = true;
         }
 
         return result;
@@ -361,13 +368,15 @@ class jtWiFi{
      * @returns {boolean} - one of state were changed
      */
     async refreshIfaceState(){
-        let result = false;
         if(this._refreshing){
-            return result;
+            return this._refreshing;
         }
-        this._refreshing = true;
-        try{
+        this._refreshing = (async () => {
+            let result = false;
             const state = await this._queryIfaceState();
+            const previousConnected = this._ifaceState.connected;
+            const ssidChanged = state.ssid !== this._ifaceState.network.ssid;
+            const connected = state.success && state.connection === 'connected';
             if(
                 (state.success != this._ifaceState.success) ||
                 (state.msg != this._ifaceState.msg) ||
@@ -376,31 +385,34 @@ class jtWiFi{
                 (state.power != this._ifaceState.power)
             ){
                 result = true;
+                if(ssidChanged || !connected){
+                    this.stop();
+                    this._ifaceState.network = {ssid: state.ssid, mac: null, ip: null, host: null};
+                }
                 this._ifaceState.success = state.success;
                 this._ifaceState.msg = state.msg;
                 this._ifaceState.network.ssid = state.ssid;
                 this._ifaceState.connection = state.connection;
                 this._ifaceState.power = state.power;
+                this._ifaceState.connected = connected;
 
-                if(state.connection == 'connected'){
-                    if(!this._ifaceState.connected){
-                        this._ifaceState.connected = true;
-                        this.event.emit('connected');
-                    }
-                }else{
-                    if(this._ifaceState.connected){
-                        this._ifaceState.connected = false;
-                        this.event.emit('disconnected');
-                    }
+                if(previousConnected && (ssidChanged || !connected)){
+                    this.event.emit('disconnected');
+                }
+                if(connected && (ssidChanged || !previousConnected)){
+                    this.event.emit('connected');
                 }
                 if(this._debug){
                     logger.log('refreshIfaceState: state change');
                 }
             }
+            return result;
+        })();
+        try{
+            return await this._refreshing;
         }finally{
-            this._refreshing = false;
+            this._refreshing = null;
         }
-        return result;
     }
 
     /**
@@ -566,66 +578,79 @@ class jtWiFi{
      * connect to AP and awake network watchdog
      * @param {Network} network - AP's SSID which try to connect, default:_infraAP
      * @param {string} target - The IP address which host is watch from watchdog
-     * @returns {object|boolean} - false:error
+     * @returns {object} - {success, msg}
      */
     async connect(network = this._infraAP, target = null){
-        let result = false;
         if(!shell.isWin32()){
             this._notSupported();
             return {success: false, msg: unsupportedMsg};
         }
-        if(network){
-            if(this.connectionState.connected){
-                if(this._debug){
-                    logger.log('WiFi is already connected to', this.connectionState.network.ssid);
-                }
-            }else{
-                try{
-                    result = await this._connectByNetsh(network);
-                    logger.log('jtWifi:connect:result', result);
-                    if(result.success){
-                        this._ifaceState.network = network;
-                        if(!arp.isMAC(network.mac)){
-                            throw new Error('Invalid MAC address for ARP lookup');
-                        }
-                        const mac = network.mac.toLowerCase().replace(/-/g, ':');
-                        const table = await arp.getTable();
-                        const entry = table.findLast(item => item.mac === mac);
-                        this._ifaceState.network.ip = entry ? entry.ip : null;
-                        logger.log('debug: ', this._ifaceState.network.ip);
-                        // use default target IP when arp lookup from MAC address was failed
-                        if(!this._ifaceState.network.ip){
-                            const pingResult = await new NetUtil().ping(target);
-                            if(pingResult && pingResult.alive){
-                                this._ifaceState.network.ip = target;
-                                result.success = true;
-                                result.msg = 'connect successfully but arp lookup failed';
-                            }else{
-                                result.success = false;
-                                result.msg = 'connected but host not found';
-                            }
-                        }
-                        // start watchdog
-                        if(result.success){
-                            logger.log('jtWiFi:startWatchdog: success');
-                            this._ifaceState.network.host = new NetUtil(this._ifaceState.network.ip);
-                            this._ifaceState.network.host.event.on('dead', () => {
-                                this.disconnect();
-                            });
-                            this._ifaceState.network.host.startWatchdog();
-                            await this.refreshIfaceState();
-                            this._watchdog = setInterval(() => this.refreshIfaceState(), 1000);
-                        }
-                    }
-                }catch(e){
-                    //if(this._debug){
-                        logger.log('connect error:', e);
-                    //}
-                    result = {success: false, msg: 'WiFi connection or host lookup failed'};
+        if(!network || !network.ssid){
+            logger.log('jtWiFi:connect: no target network specified');
+            return {success: false, msg: 'no target network specified'};
+        }
+        try{
+            await this.refreshIfaceState();
+            this.stop();
+            if(!this.connectionState.success){
+                return {success: false, msg: this.connectionState.msg};
+            }
+            if(!this.connectionState.connected || this.connectionState.network.ssid !== network.ssid){
+                const result = await this._connectByNetsh(network);
+                logger.log('jtWifi:connect:result', result);
+                if(!result.success){
+                    return result;
                 }
             }
+            if(!arp.isMAC(network.mac)){
+                throw new Error('Invalid MAC address for ARP lookup');
+            }
+            const mac = network.mac.toLowerCase().replace(/-/g, ':');
+            const probe = new NetUtil();
+            const deadline = Date.now() + hostConfirmTimeout;
+            while(Date.now() < deadline){
+                await this.refreshIfaceState();
+                if(!this.connectionState.connected || this.connectionState.network.ssid !== network.ssid){
+                    return {success: false, msg: 'target Wi-Fi disconnected during host confirmation'};
+                }
+                const table = await arp.getTable();
+                const entry = table.findLast(item => item.mac === mac);
+                const ip = entry ? entry.ip : target;
+                const pingResult = await probe.ping(ip);
+                await this.refreshIfaceState();
+                if(!this.connectionState.connected || this.connectionState.network.ssid !== network.ssid){
+                    return {success: false, msg: 'target Wi-Fi disconnected during host confirmation'};
+                }
+                if(pingResult && pingResult.alive){
+                    const host = new NetUtil(ip);
+                    this._ifaceState.network = {...network, ip, host};
+                    host.event.on('dead', () => {
+                        if(this._ifaceState.network.host === host){
+                            this.disconnect().catch(error => logger.log('jtWiFi:disconnect error:', error));
+                        }
+                    });
+                    host.startWatchdog();
+                    this._watchdog = setInterval(() => {
+                        this.refreshIfaceState().catch(error => logger.log('jtWiFi:refresh error:', error));
+                    }, 1000);
+                    logger.log('jtWiFi:startWatchdog: success');
+                    return {
+                        success: true,
+                        msg: entry ? 'connected' : 'connect successfully but arp lookup failed'
+                    };
+                }
+                const remaining = deadline - Date.now();
+                if(remaining > 0){
+                    await sleep(Math.min(confirmInterval, remaining));
+                }
+            }
+            logger.log('jtWiFi: host confirmation timed out:', network.ssid);
+            return {success: false, msg: 'host confirmation timed out after 45 seconds'};
+        }catch(e){
+            logger.log('connect error:', e);
+            this.stop();
+            return {success: false, msg: 'WiFi connection or host lookup failed'};
         }
-        return result;
     }
 
     /**
@@ -669,11 +694,14 @@ class jtWiFi{
      * stop watchdogs
      */
     stop(){
-        try{
+        if(this._ifaceState.network.host){
             this._ifaceState.network.host.stopWatchdog();
-        } catch(e){}
+        }
+        this._ifaceState.network.host = null;
+        this._ifaceState.network.ip = null;
         if(this._watchdog){
             clearInterval(this._watchdog);
+            this._watchdog = null;
         }
     }
 
