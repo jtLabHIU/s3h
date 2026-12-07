@@ -71,5 +71,6 @@ nodeWifiConnect.xml
 # Downloaded external applications and generated assets
 /packages/
 /asset/WiFiManager*
+/asset/WlanScan.exe
 /asset/ffplay.exe
 /asset/zadig*.exe
