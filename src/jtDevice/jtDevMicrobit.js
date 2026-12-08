@@ -1125,18 +1125,18 @@ class jtDevMicrobit{
 
 module.exports = jtDevMicrobit;
 
-async function test(){
-    const microbit = new jtDevMicrobit();
-    while(true){
-        const result = await microbit.read('magnetometerBearing');
-        const degree = result[0] + result[1]*256;
-        console.log(degree);
+//async function test(){
+//    const microbit = new jtDevMicrobit();
+//    while(true){
+//        const result = await microbit.read('magnetometerBearing');
+//        const degree = result[0] + result[1]*256;
+//        console.log(degree);
 //        if((status != 1) && (status != 2)){    // calibration not requested and calibration not completed ok
 //            const request = await microbit.write('magnetometerCalibration', Buffer.from([1]));
 //            console.log('calibration request:', request);
 //        }
 //        const result = await microbit.read('buttonAState');
-        await sleep(500);
-    }
-}
-test();
+//        await sleep(500);
+//    }
+//}
+//test();
