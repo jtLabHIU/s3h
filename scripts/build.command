@@ -36,7 +36,7 @@ if [ -e "$output_dir" ] && [ -z "${overwrite:-}" ]; then
     echo "Error: Output already exists and will not be overwritten: $output_dir" >&2
     exit 1
 fi
-for name in WiFiManager ffplay zadig; do
+for name in WiFiManager ffplay; do
     executable="$repo_dir/packages/$name/$name.exe"
     if [ "$name" == "ffplay" ]; then executable="$repo_dir/packages/ffplay/bin/ffplay.exe"; fi
     if [ ! -s "$repo_dir/packages/$name/LICENSE" ] || [ ! -s "$executable" ] ||
@@ -45,9 +45,8 @@ for name in WiFiManager ffplay zadig; do
         exit 1
     fi
 done
-if [ ! -s "$repo_dir/packages/ffplay/README.txt" ] ||
-   [ ! -s "$repo_dir/packages/zadig/LICENSE-LGPL" ]; then
-    echo "Error: ffplay README or Zadig LGPL license is missing. Prepare external applications first." >&2
+if [ ! -s "$repo_dir/packages/ffplay/README.txt" ]; then
+    echo "Error: ffplay README is missing. Prepare external applications first." >&2
     exit 1
 fi
 
@@ -102,7 +101,7 @@ if [ ! -f "$output_dir/jtS3H.exe" ] || [ ! -d "$output_dir/resources/app/asset" 
     echo "Error: electron-builder did not produce the expected jtS3H files." >&2
     exit 1
 fi
-for name in WiFiManager ffplay zadig; do
+for name in WiFiManager ffplay; do
     if ! cmp -s -- "$repo_dir/asset/$name.exe" "$output_dir/resources/app/asset/$name.exe"; then
         echo "Error: Packaged asset does not match: $name.exe" >&2
         exit 1

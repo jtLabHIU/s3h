@@ -46,12 +46,11 @@ arguments retains the no-overwrite behavior.
 
 ## External applications
 
-The Windows installer downloads WiFiManager from its latest GitHub release,
-Gyan's latest FFmpeg essentials ZIP, and Zadig from the latest libwdi GitHub
-release into `packages/`. It verifies the ZIPs' published SHA-256 values and
-Zadig's Authenticode signature from Akeo Consulting. Licenses are retained,
-and executables are copied to `asset/WiFiManager.exe`, `asset/ffplay.exe`,
-and `asset/zadig.exe`. Existing packages are reused without downloading or
+The Windows installer downloads WiFiManager from its latest GitHub release and
+Gyan's latest FFmpeg essentials ZIP into `packages/`. It verifies the ZIPs'
+published SHA-256 values. Licenses are retained, and executables are copied to
+`asset/WiFiManager.exe` and `asset/ffplay.exe`.
+Existing packages are reused without downloading or
 updating; repair or remove an incomplete package before retrying. To update a
 package, preserve any needed files, remove its directory, and rerun the
 installer. Git must ignore `packages/` and the generated assets.

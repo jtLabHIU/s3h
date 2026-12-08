@@ -113,7 +113,7 @@ class PackageWindowsTests(unittest.TestCase):
         if windows_node.returncode:
             self.skipTest("Windows Node.js is unavailable")
         (self.directory / "asset").mkdir()
-        for name in ("WiFiManager", "ffplay", "zadig"):
+        for name in ("WiFiManager", "ffplay"):
             package = self.directory / "packages" / name
             package.mkdir(parents=True)
             executable = package / ("bin/ffplay.exe" if name == "ffplay" else f"{name}.exe")
@@ -122,7 +122,6 @@ class PackageWindowsTests(unittest.TestCase):
             (package / "LICENSE").write_text("license")
             (self.directory / "asset" / f"{name}.exe").write_bytes(name.encode())
         (self.directory / "packages/ffplay/README.txt").write_text("info")
-        (self.directory / "packages/zadig/LICENSE-LGPL").write_text("license")
         desktop = self.directory / "desktop"
         desktop.mkdir()
         (desktop / "Scratch 3.exe").write_bytes(b"desktop")

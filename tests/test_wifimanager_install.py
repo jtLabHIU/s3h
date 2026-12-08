@@ -23,16 +23,13 @@ class WiFiManagerInstallTests(unittest.TestCase):
         shutil.copy2(ROOT / "scripts/install-external-apps.sh", self.repo / "scripts")
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
         (self.repo / ".gitignore").write_text(
-            "/packages/\n/asset/WiFiManager*\n/asset/ffplay.exe\n/asset/zadig.exe\n"
+            "/packages/\n/asset/WiFiManager*\n/asset/ffplay.exe\n"
         )
-        for name in ("ffplay", "zadig"):
-            package = self.repo / "packages" / name
-            package.mkdir(parents=True)
-            executable = package / ("bin/ffplay.exe" if name == "ffplay" else "zadig.exe")
-            executable.parent.mkdir(exist_ok=True)
-            executable.write_bytes(b"existing")
-            (package / "LICENSE").write_text("license")
-            (package / ("README.txt" if name == "ffplay" else "LICENSE-LGPL")).write_text("notice")
+        package = self.repo / "packages/ffplay"
+        (package / "bin").mkdir(parents=True)
+        (package / "bin/ffplay.exe").write_bytes(b"existing")
+        (package / "LICENSE").write_text("license")
+        (package / "README.txt").write_text("notice")
         commands = self.root / "commands"
         commands.mkdir()
         curl = commands / "curl"

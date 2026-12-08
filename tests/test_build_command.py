@@ -23,7 +23,7 @@ class BuildCommandTests(unittest.TestCase):
         (self.repo / "node_modules/.bin").mkdir(parents=True)
         (self.repo / "node_modules/.bin/electron-builder.cmd").touch()
         (self.repo / "asset").mkdir()
-        for name in ("WiFiManager", "ffplay", "zadig"):
+        for name in ("WiFiManager", "ffplay"):
             package = self.repo / "packages" / name
             package.mkdir(parents=True)
             executable = package / ("bin/ffplay.exe" if name == "ffplay" else f"{name}.exe")
@@ -32,7 +32,6 @@ class BuildCommandTests(unittest.TestCase):
             (package / "LICENSE").write_text("license")
             (self.repo / "asset" / f"{name}.exe").write_bytes(name.encode())
         (self.repo / "packages/ffplay/README.txt").write_text("info")
-        (self.repo / "packages/zadig/LICENSE-LGPL").write_text("license")
         self.desktop = self.root / "desktop output"
         self.desktop.mkdir()
         (self.desktop / "Scratch 3.exe").write_bytes(b"desktop")
@@ -82,7 +81,7 @@ fi
         result = self.build()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.output / "win-unpacked/Scratch 3.exe").read_bytes(), b"desktop")
-        for name in ("WiFiManager", "ffplay", "zadig"):
+        for name in ("WiFiManager", "ffplay"):
             self.assertEqual((self.output / f"asset/{name}.exe").read_bytes(), name.encode())
             self.assertTrue((self.output / f"packages/{name}/LICENSE").is_file())
         marker = self.output / "marker"

@@ -61,8 +61,8 @@ if [ -L "$packages_dir" ] || { [ -e "$packages_dir" ] && [ ! -d "$packages_dir" 
     exit 1
 fi
 for path in packages/WiFiManager/WiFiManager.exe packages/WiFiManager/LICENSE \
-    packages/ffplay/bin/ffplay.exe packages/zadig/zadig.exe \
-    asset/WiFiManager.exe asset/ffplay.exe asset/zadig.exe; do
+    packages/ffplay/bin/ffplay.exe \
+    asset/WiFiManager.exe asset/ffplay.exe; do
     if ! git -C "$repo_dir" check-ignore -q -- "$path"; then
         echo "Error: $path is not ignored by Git; update the s3h .gitignore and remove tracked generated assets before retrying." >&2
         exit 1
@@ -72,7 +72,7 @@ if ! mkdir -p -- "$packages_dir"; then
     echo "Error: Could not create $packages_dir." >&2
     exit 1
 fi
-for name in WiFiManager ffplay zadig; do
+for name in WiFiManager ffplay; do
     if [ -L "$packages_dir/$name" ] || [ -L "$asset_dir/$name.exe" ] ||
        { [ -e "$asset_dir/$name.exe" ] && [ ! -f "$asset_dir/$name.exe" ]; }; then
         echo "Error: Invalid $name package or asset location." >&2
@@ -90,10 +90,6 @@ validate_package() {
             echo "Error: Incomplete $name package: $package" >&2
             return 1
         fi
-    elif [ "$name" == "zadig" ] && { [ -L "$package/LICENSE-LGPL" ] ||
-         [ ! -f "$package/LICENSE-LGPL" ] || [ ! -s "$package/LICENSE-LGPL" ]; }; then
-        echo "Error: Incomplete $name package: $package" >&2
-        return 1
     fi
     if [ ! -d "$package" ] || [ -L "$executable" ] || [ -L "$package/LICENSE" ] ||
        [ ! -f "$executable" ] || [ ! -s "$executable" ] ||
@@ -102,7 +98,7 @@ validate_package() {
         return 1
     fi
 }
-for name in WiFiManager ffplay zadig; do
+for name in WiFiManager ffplay; do
     if [ -e "$packages_dir/$name" ] && ! validate_package "$name"; then
         exit 1
     fi
@@ -288,67 +284,8 @@ if [ ! -e "$packages_dir/ffplay" ]; then
     unset temp_dir
 fi
 
-# Download the latest Zadig release, its license, and verify its Windows signature.
-if [ ! -e "$packages_dir/zadig" ]; then
-    temp_dir="$(mktemp -d "$packages_dir/.zadig.XXXXXXXX")" || {
-        echo "Error: Could not create a temporary Zadig directory in $packages_dir." >&2
-        exit 1
-    }
-    echo "Downloading the latest Zadig release from GitHub..."
-    if ! curl -fsSL --proto '=https' --proto-redir '=https' \
-        https://api.github.com/repos/pbatard/libwdi/releases/latest -o "$temp_dir/release.json"; then
-        echo "Error: Could not obtain Zadig release information." >&2
-        exit 1
-    fi
-    release="$(jq -er '
-        [.assets[] | select(.state == "uploaded" and (.name | test("^zadig-[0-9.]+\\.exe$")))] as $a
-        | if ($a | length) == 1 then [.tag_name, $a[0].name, $a[0].browser_download_url][] else error("Expected one Zadig executable") end
-    ' "$temp_dir/release.json")" || { echo "Error: Invalid Zadig release information." >&2; exit 1; }
-    mapfile -t fields <<< "$release"
-    tag="${fields[0]}"
-    filename="${fields[1]}"
-    url="${fields[2]}"
-    if [ "${#fields[@]}" != "3" ] || [[ ! "$tag" =~ ^v[0-9.]+$ ]] ||
-       [ "$url" != "https://github.com/pbatard/libwdi/releases/download/$tag/$filename" ]; then
-        echo "Error: Invalid Zadig release tag or URL." >&2
-        exit 1
-    fi
-    if ! mkdir -- "$temp_dir/package" ||
-       ! curl -fsSL --proto '=https' --proto-redir '=https' "$url" -o "$temp_dir/package/zadig.exe" ||
-       ! curl -fsSL --proto '=https' --proto-redir '=https' \
-           "https://raw.githubusercontent.com/pbatard/libwdi/$tag/COPYING" -o "$temp_dir/package/LICENSE" ||
-       ! curl -fsSL --proto '=https' --proto-redir '=https' \
-           "https://raw.githubusercontent.com/pbatard/libwdi/$tag/COPYING-LGPL" -o "$temp_dir/package/LICENSE-LGPL"; then
-        echo "Error: Could not download Zadig or its licenses." >&2
-        exit 1
-    fi
-    if command -v wslpath >/dev/null 2>&1; then
-        windows_path() { wslpath -w "$1"; }
-    elif command -v cygpath >/dev/null 2>&1; then
-        windows_path() { cygpath -w "$1"; }
-    else
-        echo "Error: WSL or Git Bash path conversion is required to verify Zadig." >&2
-        exit 1
-    fi
-    if [ ! -s "$temp_dir/package/zadig.exe" ] || [ ! -s "$temp_dir/package/LICENSE" ] ||
-       [ ! -s "$temp_dir/package/LICENSE-LGPL" ] ||
-       ! helper_windows="$(windows_path "$script_dir/verify-zadig.ps1")" ||
-       ! executable_windows="$(windows_path "$temp_dir/package/zadig.exe")" ||
-       ! powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$helper_windows" "$executable_windows"; then
-        echo "Error: Zadig signature or package verification failed." >&2
-        exit 1
-    fi
-    if ! printf '%s\n%s\n' "$tag" "$url" > "$temp_dir/package/release.txt" ||
-       ! mv -nT -- "$temp_dir/package" "$packages_dir/zadig" || [ -e "$temp_dir/package" ]; then
-        echo "Error: Could not save the Zadig package." >&2
-        exit 1
-    fi
-    if ! find "$temp_dir" -depth -delete; then echo "Error: Could not remove $temp_dir." >&2; exit 1; fi
-    unset temp_dir
-fi
-
 # Reuse complete packages and atomically replace their generated assets.
-for name in WiFiManager ffplay zadig; do
+for name in WiFiManager ffplay; do
     package="$packages_dir/$name"
     executable="$package/$name.exe"
     if [ "$name" == "ffplay" ]; then executable="$package/bin/ffplay.exe"; fi
