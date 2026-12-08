@@ -18,11 +18,14 @@ const sleep = require('./jtDevice/jtSleep');
 const mblock_mod = false;
 const WSR = require('./jtWebSockRepeater');
 //#endif
+// Bluetooth runs in a separate utility process started on first use.
+const BLEHost = require('./jtDevice/jtDevBLEHost');
 
 const shell = require('./jtShell');
 let mainWindow = null;
 let tray = null;
 let repeater = null;
+let bleHost = null;
 
 shell.cwd(app.getAppPath());
 
@@ -38,9 +41,11 @@ async function startCommServ(){
   if(mblock_mod){
     repeater = new microbit(target);
   }else{
+    bleHost = new BLEHost();
     repeater = new WSR({
       portComm: 5963,
-      app: app
+      app: app,
+      ble: bleHost
     });
     repeater.addDeviceInfo(
         {
@@ -59,6 +64,13 @@ async function startCommServ(){
 }
 
 app.on('window-all-closed', () => {});
+
+// Disconnect the micro:bit and stop the Bluetooth host before exiting.
+app.on('before-quit', () => {
+  if(bleHost){
+    bleHost.stop().catch(error => console.log('Bluetooth host stop failed:', error));
+  }
+});
 
 app.on('ready', function() {
   mainWindow = new BrowserWindow({

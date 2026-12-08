@@ -17,7 +17,7 @@ async function waitFor(predicate) {
     throw new Error('Timed out waiting for the repeater');
 }
 
-async function createRepeater(t, overrides = {}, {runSequencer = false} = {}) {
+async function createRepeater(t, overrides = {}, {runSequencer = false, ble = null} = {}) {
     const meshSocket = new EventEmitter();
     const originalLoad = Module._load;
     const mocks = {
@@ -63,7 +63,7 @@ async function createRepeater(t, overrides = {}, {runSequencer = false} = {}) {
         Module._load = originalLoad;
     }
 
-    const repeater = new Repeater({app: {getAppPath: () => '.'}});
+    const repeater = new Repeater({app: {getAppPath: () => '.'}, ble});
     const logs = [];
     repeater._portComm = 0;
     repeater.log = (...args) => logs.push(args.join(' '));
@@ -504,4 +504,94 @@ test('missing ffplay, spawn errors and stop errors fail the command explicitly',
             assert.ok(logs.some(line => line.includes('device command send error:')));
         });
     }
+});
+
+// Fake jtDevBLEHost: records calls and answers like the Bluetooth host.
+function createBle() {
+    const ble = new EventEmitter();
+    ble.calls = [];
+    ble.connectedName = null;
+    ble.running = false;
+    ble.scan = async seconds => { ble.calls.push(['scan', seconds]); return {names: ['BBC micro:bit [pogot]']}; };
+    ble.connect = async name => {
+        ble.calls.push(['connect', name]);
+        ble.running = true;
+        ble.connectedName = name;
+        return {name, characteristics: {}, subscribed: ['buttonAState']};
+    };
+    ble.disconnect = async () => {
+        ble.calls.push(['disconnect']);
+        const name = ble.connectedName;
+        ble.connectedName = null;
+        return {disconnected: Boolean(name), name};
+    };
+    ble.read = async characteristic => {
+        ble.calls.push(['read', characteristic]);
+        if (characteristic === 'missing') throw new Error('Characteristic not ready: missing');
+        return {hex: '5201'};
+    };
+    ble.write = async (characteristic, hex) => { ble.calls.push(['write', characteristic, hex]); return {written: 1}; };
+    return ble;
+}
+
+test('micro:bit requests bypass the sequencer and keep colons in the advertisement name', async t => {
+    const ble = createBle();
+    const {repeater, connect} = await createRepeater(t, {}, {ble});
+    const client = await connect();
+    const message = once(client, 'message');
+    client.send('7:microbit:sync:connect BBC micro:bit [pogot]');
+    const response = JSON.parse((await message)[0]);
+    assert.equal(response.commID, 7);
+    assert.equal(response.result, true);
+    assert.equal(JSON.parse(response.message).name, 'BBC micro:bit [pogot]');
+    assert.deepEqual(ble.calls, [['connect', 'BBC micro:bit [pogot]']]);
+    assert.equal(repeater.requestQue.length, 0);
+});
+
+test('micro:bit read, write, status and scan relay hex and JSON', async t => {
+    const ble = createBle();
+    const {repeater} = await createRepeater(t, {}, {ble});
+    const run = async command => {
+        const response = await repeater.execMicrobitCommand({command});
+        return [response.result, response.message];
+    };
+    assert.deepEqual(await run('scan 3'), [true, '["BBC micro:bit [pogot]"]']);
+    await run('connect BBC micro:bit [pogot]');
+    assert.deepEqual(await run('read magnetometerBearing'), [true, '5201']);
+    assert.deepEqual(await run('write ledText 4849'), [true, 'OK']);
+    assert.deepEqual(await run('read missing'), [false, 'Characteristic not ready: missing']);
+    assert.deepEqual(await run('unknown'), [false, 'not understand']);
+    assert.deepEqual(JSON.parse((await run('status'))[1]),
+        {connected: true, name: 'BBC micro:bit [pogot]', host: true});
+    assert.deepEqual(ble.calls.find(call => call[0] === 'write'), ['write', 'ledText', '4849']);
+    assert.deepEqual(ble.calls[0], ['scan', 3]);
+});
+
+test('micro:bit notifications are cached until the device disconnects', async t => {
+    const ble = createBle();
+    const {repeater} = await createRepeater(t, {}, {ble});
+    const notified = async () => (await repeater.execMicrobitCommand({command: 'notified buttonAState'})).message;
+    assert.equal(await notified(), '');
+    ble.emit('notification', {name: 'x', characteristic: 'buttonAState', hex: '01'});
+    ble.emit('notification', {name: 'x', characteristic: 'buttonAState', hex: '02'});
+    assert.equal(await notified(), '02');
+    ble.emit('disconnected', {name: 'x', reason: 'micro:bit disconnected.'});
+    assert.equal(await notified(), '');
+});
+
+test('the micro:bit is disconnected when the last client closes', async t => {
+    const ble = createBle();
+    const {connect} = await createRepeater(t, {}, {ble});
+    const client = await connect();
+    await ble.connect('BBC micro:bit [pogot]');
+    client.close();
+    await waitFor(() => ble.calls.some(call => call[0] === 'disconnect'));
+    assert.equal(ble.connectedName, null);
+});
+
+test('micro:bit commands fail clearly without a Bluetooth host', async t => {
+    const {repeater} = await createRepeater(t);
+    const response = await repeater.execMicrobitCommand({command: 'status'});
+    assert.equal(response.result, false);
+    assert.match(response.message, /not available/);
 });

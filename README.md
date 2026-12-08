@@ -74,8 +74,11 @@ The JavaScript regression tests use Windows Node.js; the WebSocket tests use
 loopback connections:
 
 ```sh
-node --test tests/test_device_uuid.js tests/test_websocket_repeater.js tests/test_wifi_arp.js tests/test_ping.js tests/test_jtShell_encoding.js tests/test_device_fetch.js
+node --test tests/test_device_uuid.js tests/test_websocket_repeater.js tests/test_wifi_arp.js tests/test_ping.js tests/test_jtShell_encoding.js tests/test_device_fetch.js tests/test_jtDevMicrobit.js tests/test_jtDevBLE.js tests/test_jtDevBLEHost.js
 ```
+
+The micro:bit and Bluetooth host tests use fake noble, micro:bit and utility
+process objects; they do not touch the Bluetooth adapter.
 
 The repeater accepts text requests; binary WebSocket messages are logged and
 ignored. Closing the repeater disconnects its existing WebSocket clients.
@@ -118,10 +121,49 @@ affect name-based access to this PC, especially on managed networks. Change it
 manually only if appropriate for the environment; jtS3H does not toggle it.
 
 Run `jtS3H-win32-x64\jtS3H.exe` to launch Scratch and jtS3H. The package uses
-the default Electron executable icon. Bluetooth and micro:bit BLE are disabled
-in this build: their source remains, but `@abandonware/noble` is not installed.
-Other legacy dependencies have known security vulnerabilities;
-the build is not yet validated for a safe public release.
+the default Electron executable icon. Legacy dependencies have known security
+vulnerabilities; the build is not yet validated for a safe public release.
+
+### micro:bit over Bluetooth LE
+
+`@abandonware/noble` is installed as an alias of `@stoprocent/noble` and uses
+the Windows WinRT Bluetooth stack (`NOBLE_BINDINGS=win`); no driver change is
+needed. noble is loaded only in a separate Electron utility process
+(`src/jtDevice/jtDevBLE.js`), started on the first micro:bit request by
+`src/jtDevice/jtDevBLEHost.js`. If noble crashes (for example, an access
+violation when a link drops during a GATT subscription), only that process
+ends: pending micro:bit requests fail, a disconnect is reported, and the host
+process is restarted after a delay. Tello, Mesh and the WebSocket server keep
+running. The host connects to one micro:bit at a time, waits for the whole
+service discovery and subscribes to every notifiable characteristic before
+reporting success, so that no subscription is in flight when a later write
+stalls the device.
+
+Requests use target `microbit` and are not queued behind Tello commands.
+GATT values are relayed as hex strings and decoded by the client:
+
+| Command | Reply message |
+|---|---|
+| `scan [seconds]` | JSON array of advertised `BBC micro:bit [...]` names |
+| `connect <advertisement name>` | JSON `{name, characteristics, subscribed}` |
+| `disconnect` | `disconnected` or `not connected` |
+| `status` | JSON `{connected, name, host}` |
+| `read <characteristic>` | value as hex |
+| `write <characteristic> <hex>` | `OK` (write with response) |
+| `notified <characteristic>` | latest notification as hex, or empty before the first one |
+
+Characteristic names follow `GATT_PROFILE` in `src/jtDevice/jtDevMicrobit.js`
+(for example `buttonAState`, `magnetometerBearing`, `ledText`). The micro:bit
+is disconnected when the last helper client disconnects.
+
+Program the micro:bit with MakeCode Bluetooth services and set the project to
+**No Pairing Required**; no Windows pairing is needed. Nearby people can then
+connect to it as well. A micro:bit V1 runs out of memory (error `020`) with
+three Bluetooth services; enable only the services in use. An uncalibrated
+compass returns bearing `0` (V2) or an empty value (V1). Writing `1` to
+`magnetometerCalibration` starts calibration on a V2, but hangs a V1; calibrate
+a V1 on the device instead (for example with `input.calibrateCompass()`).
+Calibration is stored on the device and survives power cycles and reflashing.
 
 ## How to run
 - `git clone https://github.com/jtLabHIU/s3h.git`

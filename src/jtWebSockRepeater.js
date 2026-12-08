@@ -211,6 +211,23 @@ class jtWebSockRepeater{
         this._streamViewer = null;
         this._connecting = false;
         this._deviceCleanup = Promise.resolve(true);
+
+        /** Bluetooth LE host supervisor (jtDevBLEHost); micro:bit commands fail without it
+         *  @type {?object} _ble */
+        this._ble = args.ble || null;
+        /** latest notification of each micro:bit characteristic as hex
+         *  @type {Map<string, string>} _microbitNotified */
+        this._microbitNotified = new Map();
+        if(this._ble){
+            this._ble.on('notification', message => {
+                this._microbitNotified.set(message.characteristic, message.hex);
+            });
+            this._ble.on('disconnected', message => {
+                this.log('micro:bit disconnected:', message.name, message.reason);
+                this._microbitNotified.clear();
+            });
+        }
+
         this._wifi.event.on('disconnected', () => {
             this.log('WiFi disconnected.');
             this._deviceCleanup = this._closeDeviceConnection().then(async success => {
@@ -291,7 +308,9 @@ class jtWebSockRepeater{
                         'message': 'not execute yet',
                         'sock': sock
                     };
-                    if(request.type != 'async' && request.type != 'broadcast'){
+                    // micro:bit commands bypass the sequencer so that slow Bluetooth
+                    // operations never delay Tello commands.
+                    if(request.type != 'async' && request.type != 'broadcast' && request.target != 'microbit'){
                         this.log('commSock accept a sequential command:', request.target, request.type, request.command);
                         this._requestQue.push(request);
                     }else{
@@ -308,6 +327,7 @@ class jtWebSockRepeater{
                     }
                     if(!this._commServ.connected){
                         this._deviceCleanup = this._closeDeviceConnection();
+                        this._disconnectMicrobit();
                     }
                 });
             });
@@ -319,6 +339,7 @@ class jtWebSockRepeater{
             this._commServ.on('close', () => {
                 this._commServ.readyState = ws.CLOSING;
                 this._commServ.connected = false;
+                this._disconnectMicrobit();
                 this.log('commServ is closing');
                 this.handleCommands({
                     'msgID': this._msgIDCount++,
@@ -431,6 +452,9 @@ class jtWebSockRepeater{
         // command for Mesh
         } else if(request.target == 'mesh'){
             response = await this.execMeshCommand(request);
+        // command for micro:bit
+        } else if(request.target == 'microbit'){
+            response = await this.execMicrobitCommand(request);
         } else {
             response = await this.execModuleCommand(request);
         }
@@ -719,6 +743,88 @@ class jtWebSockRepeater{
             }
         }
         return response;
+    }
+
+    /**
+     * micro:bit commands; GATT values are relayed as hex strings and decoded by the client
+     * - scan [seconds]                -> JSON array of advertisement names
+     * - connect <advertisement name>  -> JSON {name, characteristics, subscribed}
+     * - disconnect                    -> 'disconnected' / 'not connected'
+     * - status                        -> JSON {connected, name, host}
+     * - read <characteristic>         -> hex
+     * - write <characteristic> <hex>  -> 'OK'
+     * - notified <characteristic>     -> latest notification as hex, or '' if none yet
+     * @param {WSRPacket} req
+     */
+    async execMicrobitCommand(req){
+        let response = req;
+        response.result = false;
+        response.message = 'not understand';
+        if(!this._ble){
+            response.message = 'micro:bit is not available on this s3h.';
+            return response;
+        }
+
+        // Split only the verb: an advertisement name contains spaces.
+        const line = req.command.trim();
+        const space = line.indexOf(' ');
+        const command = space < 0 ? line : line.slice(0, space);
+        const argument = space < 0 ? '' : line.slice(space + 1).trim();
+
+        try{
+            if(command == 'scan'){
+                const result = await this._ble.scan(argument ? Number(argument) : 5);
+                response.result = true;
+                response.message = JSON.stringify(result.names);
+            }else if(command == 'connect'){
+                this._microbitNotified.clear();
+                const result = await this._ble.connect(argument);
+                response.result = true;
+                response.message = JSON.stringify(result);
+            }else if(command == 'disconnect'){
+                const result = await this._ble.disconnect();
+                this._microbitNotified.clear();
+                response.result = true;
+                response.message = result.disconnected ? 'disconnected' : 'not connected';
+            }else if(command == 'status'){
+                response.result = true;
+                response.message = JSON.stringify({
+                    connected: Boolean(this._ble.connectedName),
+                    name: this._ble.connectedName,
+                    host: this._ble.running
+                });
+            }else if(command == 'read'){
+                const result = await this._ble.read(argument);
+                response.result = true;
+                response.message = result.hex;
+            }else if(command == 'write'){
+                const [characteristic, hex = ''] = argument.split(/\s+/);
+                await this._ble.write(characteristic, hex);
+                response.result = true;
+                response.message = 'OK';
+            }else if(command == 'notified'){
+                response.result = true;
+                response.message = this._microbitNotified.get(argument) || '';
+            }
+        }catch(e){
+            this.log('micro:bit command failed:', command, e.message);
+            response.result = false;
+            response.message = e.message;
+        }
+        return response;
+    }
+
+    /**
+     * disconnect the micro:bit when no client remains; failures are only logged
+     */
+    _disconnectMicrobit(){
+        if(!this._ble || !this._ble.connectedName){
+            return;
+        }
+        this._ble.disconnect().catch(error => {
+            this.log('micro:bit disconnect failed:', error.message);
+        });
+        this._microbitNotified.clear();
     }
 
     async execMeshCommand(req){

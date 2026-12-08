@@ -2,20 +2,16 @@
  * @file jtDevice: micro:bit
  *      jtDevMicrobit.js
  * @module ./jtDevice/jtDevMicrobit
- * @version 0.00.191116a
+ * @version 0.01.261208a
  * @author TANAHASHI, Jiro <jt@do-johodai.ac.jp>
  * @license MIT (see 'LICENSE' file)
- * @copyright (C) 2019 jtLab, Hokkaido Information University
+ * @copyright (C) 2019-2026 jtLab, Hokkaido Information University
+ *
+ * micro:bit GATT client on noble. Load it only inside the Bluetooth host
+ * process (jtDevBLE.js): a native noble crash must not take down s3h.
  */
-const dummy = null;
 const noble = require('@abandonware/noble');
-const http = require('http');
-const url = require('url');
-const path = require('path');
 const sleep = require('./jtSleep');
-
-const HTTP_END_POINT   = '/jtDev/microbit';
-const HTTP_ACCEPT_PORT = 4989;
 
 /**
  * GATT profile
@@ -942,35 +938,47 @@ const _GATT_PROFILE = {
 }
 
 class jtDevMicrobit{
-    constructor(){
+    constructor(targetName){
+        if (!targetName) {
+            throw new Error('An exact micro:bit advertisement name is required.');
+        }
+        this._targetName = targetName;
         this._target = null;
         this._services = {};
         this._characteristics = {};
         this._data = {};
-        this._http = http.createServer( (request, response) => {
-            this._httpServer(request, response);
-        });
-        this._http.listen(HTTP_ACCEPT_PORT);
-
-        let ready = false;
+        this._pendingOperations = new Set();
+        this._servicesDiscovered = false;
+        this._discoveryPending = 0;
+        this._error = null;
+        this._closed = false;
+        /** @member {?function(string, Buffer)} onNotification - called with (characteristic, data) */
+        this.onNotification = null;
+        /** @member {?function(Error)} onDisconnect - called once on an unexpected disconnect */
+        this.onDisconnect = null;
+        this._handlers = {
+            stateChange: state => this._onStateChange(state),
+            warning: message => this._onWarning(message),
+            discover: peripheral => this._onDiscover(peripheral)
+        };
+        for (const [event, handler] of Object.entries(this._handlers)) {
+            noble.on(event, handler);
+        }
         sleep.waitPromise(5000, 100, resolve => {
-            resolve(noble.state === 'poweredOn');
+            resolve(this._closed || noble.state === 'poweredOn');
         })
         .then( ready => {
+            if (this._closed) return;
             if(ready){
-                noble.on('stateChange', state => {this._onStateChange(state)});
-                noble.on('warning', message => {this._onWarning(message)});
-                noble.on('discover', peripheral => {this._onDiscover(peripheral)});
-                noble.startScanning();
-                console.log('noble ready.');
+                noble.startScanning([], true, error => {
+                    if (error) this._fail(error);
+                    else console.log(`Scanning for ${this._targetName}`);
+                });
             } else {
-                console.log("BLE adaptor can't initialize.");
+                this._fail(new Error("BLE adapter did not reach poweredOn within 5 seconds."));
             }
         })
-        .catch( e => {
-            console.log(e);
-            console.log("noble can't initialize.");
-        });
+        .catch(error => this._fail(error));
     }
 
     static get GATT_PROFILE(){
@@ -979,39 +987,148 @@ class jtDevMicrobit{
 
     _onStateChange(state){
         console.log('onStateChange:', state);
+        if (state !== 'unknown' && state !== 'poweredOn') {
+            this._fail(new Error(`Bluetooth adapter state: ${state}`));
+        }
     }
 
     _onWarning(message){
-        console.log('onWarning:', message);
+        console.error('Bluetooth warning:', message);
+    }
+
+    _fail(error){
+        if (this._closed) return;
+        this._error = error;
+        console.error('micro:bit error:', error.message);
+    }
+
+    _discardDevice(error){
+        for (const [name, characteristic] of Object.entries(this._characteristics)) {
+            const state = this._data[name];
+            if (state && state.listener) characteristic.removeListener('data', state.listener);
+        }
+        if (this._target && this._disconnectHandler) {
+            this._target.removeListener('disconnect', this._disconnectHandler);
+        }
+        for (const reject of [...this._pendingOperations]) reject(error);
+        this._target = null;
+        this._services = {};
+        this._characteristics = {};
+        this._data = {};
+        this._servicesDiscovered = false;
+        this._discoveryPending = 0;
+    }
+
+    /**
+     * true when every known service of the connected micro:bit has finished characteristic discovery
+     * @type {boolean}
+     */
+    get discovered(){
+        return this._servicesDiscovered === true && !this._discoveryPending;
+    }
+
+    /**
+     * wait until the device is usable
+     * @param {number} timeout milliseconds
+     * @param {string[]} required characteristics that must be discovered;
+     *  an empty list waits for the whole service discovery instead
+     */
+    async waitReady(timeout = 30000, required = ['buttonAState']){
+        const ready = await sleep.wait(timeout, 100, async () =>
+            Boolean(this._error || (required.length
+                ? required.every(name => this._characteristics[name])
+                : this.discovered)));
+        if (this._error) throw this._error;
+        if (!ready) {
+            const waited = required.length ? required.join(', ') : 'service discovery';
+            throw new Error(`Timed out waiting for ${waited}. Check the target name, pairing and MakeCode Bluetooth services.`);
+        }
+    }
+
+    /**
+     * names of discovered characteristics that support notify or indicate
+     * @returns {string[]}
+     */
+    notifiableCharacteristics(){
+        return Object.entries(this._characteristics)
+            .filter(([, characteristic]) => (characteristic.properties || [])
+                .some(property => property === 'notify' || property === 'indicate'))
+            .map(([name]) => name);
+    }
+
+    /**
+     * properties of each discovered characteristic
+     * @returns {Object<string, string[]>}
+     */
+    describeCharacteristics(){
+        const result = {};
+        for (const [name, characteristic] of Object.entries(this._characteristics)) {
+            result[name] = [...(characteristic.properties || [])];
+        }
+        return result;
+    }
+
+    async close(stopAdapter = true){
+        this._closed = true;
+        for (const [event, handler] of Object.entries(this._handlers)) {
+            noble.removeListener(event, handler);
+        }
+        try {
+            if (this._target && this._target.state === 'connected') {
+                await this._target.disconnectAsync();
+            }
+        } finally {
+            if (stopAdapter) noble.stop();
+            this._discardDevice(new Error('micro:bit is closed.'));
+        }
     }
 
     _onDiscover(peripheral){
-        const name = String(peripheral.advertisement.localName);
-        if(name.indexOf('BBC micro:bit') >= 0){
-            noble.stopScanning();
+        const name = peripheral.advertisement.localName;
+        if (!this._closed && !this._target && name === this._targetName) {
             this._target = peripheral;
-            this._target.name = peripheral.advertisement.localName;
-            console.log(`target found: ${this._target.name} (${this._target.address})`);
-            this._target.on('servicesDiscover', services => { this._onServicesDiscover(services) });
-            this._target.on('connect', () => { this._target.discoverServices() });
-            this._target.connect();
+            console.log(`target found: ${name}`);
+            this._disconnectHandler = () => {
+                const error = new Error('micro:bit disconnected.');
+                this._fail(error);
+                this._discardDevice(error);
+                if (this.onDisconnect) this.onDisconnect(error);
+            };
+            peripheral.once('disconnect', this._disconnectHandler);
+            noble.stopScanning(error => {
+                if (error) return this._fail(error);
+                if (this._closed) return;
+                peripheral.connect(error => {
+                    if (error) return this._fail(error);
+                    if (this._closed) return;
+                    console.log('micro:bit connected; discovering services.');
+                    peripheral.discoverServices([], (error, services) => {
+                        if (error) return this._fail(error);
+                        if (!this._closed && !this._error) {
+                            this._onServicesDiscover(services);
+                            this._servicesDiscovered = true;
+                        }
+                    });
+                });
+            });
         }
     }
 
     _onServicesDiscover(services){
         services.forEach( service => {
-            for(const profile in jtDevMicrobit.GATT_PROFILE){
-                if(jtDevMicrobit.GATT_PROFILE.hasOwnProperty(profile)) {
-                    const element = jtDevMicrobit.GATT_PROFILE[profile];
-                    if(element.hasOwnProperty('service')){
-                        if(service.uuid == element.service.toLowerCase()){
-                            this._services[profile] = service;
-                            //console.log(`service found: ${profile}`);
-                            this._services[profile].on('characteristicsDiscover', characteristics => {
+            for (const group of Object.values(jtDevMicrobit.GATT_PROFILE)) {
+                for (const [profile, element] of Object.entries(group)) {
+                    if (element.characteristics && service.uuid === element.uuid.toLowerCase()) {
+                        this._services[profile] = service;
+                        console.log(`service found: ${profile}`);
+                        this._discoveryPending++;
+                        service.discoverCharacteristics([], (error, characteristics) => {
+                            if (error) return this._fail(error);
+                            if (!this._closed && !this._error) {
                                 this._onCharacteristicsDiscover(characteristics, element);
-                            });
-                            this._services[profile].discoverCharacteristics();
-                        }
+                                this._discoveryPending--;
+                            }
+                        });
                     }
                 }
             }
@@ -1022,7 +1139,7 @@ class jtDevMicrobit{
         characteristics.forEach( characteristic => {
             for(const profile in element.characteristics){
                 if(element.characteristics.hasOwnProperty(profile)) {
-                    const uuid = element.characteristics[profile];
+                    const uuid = element.characteristics[profile].uuid;
                     if(characteristic.uuid == uuid.toLowerCase()){
                         this._characteristics[profile] = characteristic;
                         this._characteristics[profile].ready = false;
@@ -1035,108 +1152,125 @@ class jtDevMicrobit{
         });
     }
 
-    async _httpServer(request, response){
-        console.log('http reauest incoming');
-        const requestUrl = url.parse(request.url, true);
-        const endpoint = path.dirname(requestUrl.pathname);
-        const method = path.basename(requestUrl.pathname);
-        if( request.method == 'GET' && endpoint == HTTP_END_POINT){
-                response.writeHead(200, 'OK', {
-                    'Content-Type': 'text/plain',
-                    'Access-Control-Allow-Origin': '*'
-                });
-                const result = await this.read('magnetometerBearing');
-                const degree = result[0] + result[1]*256;
-                response.write(String(degree)); 
-                response.end();
-        }
-    }
 
     async read(characteristic){
+        if (this._error) throw this._error;
+        if (this._closed) throw new Error('micro:bit is closed.');
         if(this._characteristics.hasOwnProperty(characteristic)){
             return new Promise( (resolve, reject) => {
-                this._characteristics[characteristic].read( (error, data) => {
-                    if(error){
-                        reject(error);
-                    }else{
+                let timer;
+                const fail = error => {
+                    clearTimeout(timer);
+                    this._pendingOperations.delete(fail);
+                    reject(error);
+                };
+                this._pendingOperations.add(fail);
+                timer = setTimeout(() => fail(new Error(`Read timed out: ${characteristic}`)), 5000);
+                try {
+                    this._characteristics[characteristic].read((error, data) => {
+                        if (this._error) return fail(this._error);
+                        if (this._closed) return fail(new Error('micro:bit is closed.'));
+                        if (error) return fail(error);
+                        clearTimeout(timer);
+                        this._pendingOperations.delete(fail);
                         resolve(data);
-                    }
-                });
+                    });
+                } catch (error) {
+                    fail(error);
+                }
             }).then( result => {
                 return result;
             }).catch( error => {
                 throw error;
             });
         }else{
-            return -4989;
+            throw new Error(`Characteristic not ready: ${characteristic}`);
         }
     }
 
     async write(characteristic, data){
+        if (this._error) throw this._error;
+        if (this._closed) throw new Error('micro:bit is closed.');
         if(this._characteristics.hasOwnProperty(characteristic)){
             return new Promise( (resolve, reject) => {
-                this._characteristics[characteristic].write(data, false, error => {
-                    if(error){
-                        reject(error);
-                    }else{
-                        resolve();
-                    }
-                });
-            }).then( () => {
-                return 0;
-            }).catch( error => {
-                throw error;
+                let timer;
+                const fail = error => {
+                    clearTimeout(timer);
+                    this._pendingOperations.delete(fail);
+                    reject(error);
+                };
+                this._pendingOperations.add(fail);
+                timer = setTimeout(() => fail(new Error(`Write timed out: ${characteristic}`)), 5000);
+                try {
+                    // Write with response so the peripheral acknowledges the value.
+                    this._characteristics[characteristic].write(data, false, error => {
+                        if (this._error) return fail(this._error);
+                        if (this._closed) return fail(new Error('micro:bit is closed.'));
+                        if (error) return fail(error);
+                        clearTimeout(timer);
+                        this._pendingOperations.delete(fail);
+                        resolve(0);
+                    });
+                } catch (error) {
+                    fail(error);
+                }
             });
         }else{
-            return -4989;
+            throw new Error(`Characteristic not ready: ${characteristic}`);
+        }
+    }
+
+    /**
+     * subscribe to notifications once; subscribe before writing to the device so that
+     * no subscription is in flight if the device stalls (see s3h_migration_issue.md)
+     * @param {string} characteristic
+     */
+    async subscribe(characteristic){
+        if (this._error) throw this._error;
+        if (this._closed) throw new Error('micro:bit is closed.');
+        const target = this._characteristics[characteristic];
+        if (!target) throw new Error(`Characteristic not ready: ${characteristic}`);
+        const state = this._data[characteristic];
+        if (!state.subscription) {
+            state.listener = (data, isNotification, error) => {
+                if (error) return this._fail(error);
+                if (!isNotification) return;
+                state.rawValue = data;
+                state.ready = true;
+                if (this.onNotification) this.onNotification(characteristic, data);
+            };
+            target.on('data', state.listener);
+            state.subscription = new Promise((resolve, reject) => {
+                const timer = setTimeout(() => {
+                    reject(new Error(`Subscription timed out: ${characteristic}`));
+                }, 5000);
+                target.subscribe(error => {
+                    clearTimeout(timer);
+                    if (error) reject(error);
+                    else resolve();
+                });
+            });
+        }
+        try {
+            await state.subscription;
+        } catch (error) {
+            target.removeListener('data', state.listener);
+            state.subscription = null;
+            throw error;
         }
     }
 
     async getNotify(characteristic){
-        if(this._characteristics.hasOwnProperty(characteristic)){
-            if(!this._characteristics[characteristic].ready){
-                this._characteristics[characteristic].on('data', (data, isNotification) => {
-                    this._data[characteristic].rawValue = data;
-                    this._data[characteristic].isNotification = isNotification;
-                    this._data[characteristic].ready = true;
-                });
-                this._characteristics[characteristic].subscribe( error => {
-                    if(error){
-                        console.log(`${characteristic}: subscribe error:`, error);
-                    }else{
-                        this._characteristics[characteristic].ready = true;
-                    }
-                });
-                await sleep.wait(5000, 1, async ()=>{return this._characteristics[characteristic].ready});
-            }
-            const ready = await sleep.wait(100, 1, async ()=>{return this._data[characteristic].ready});
-            if(ready){
-                const result = this._data[characteristic].rawValue;
-                this._data[characteristic].ready = false;
-                return result;
-            }else{
-                return -1;
-            }
-        }else{
-            return -4989;
-        }
+        await this.subscribe(characteristic);
+        const state = this._data[characteristic];
+        await sleep.wait(100, 10, async () =>
+            Boolean(this._closed || this._error || state.ready));
+        if (this._error) throw this._error;
+        if (this._closed) throw new Error('micro:bit is closed.');
+        if (!state.ready) return -1;
+        state.ready = false;
+        return state.rawValue;
     }
 }
 
 module.exports = jtDevMicrobit;
-
-//async function test(){
-//    const microbit = new jtDevMicrobit();
-//    while(true){
-//        const result = await microbit.read('magnetometerBearing');
-//        const degree = result[0] + result[1]*256;
-//        console.log(degree);
-//        if((status != 1) && (status != 2)){    // calibration not requested and calibration not completed ok
-//            const request = await microbit.write('magnetometerCalibration', Buffer.from([1]));
-//            console.log('calibration request:', request);
-//        }
-//        const result = await microbit.read('buttonAState');
-//        await sleep(500);
-//    }
-//}
-//test();
