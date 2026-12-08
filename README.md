@@ -151,6 +151,7 @@ GATT values are relayed as hex strings and decoded by the client:
 | `read <characteristic>` | value as hex |
 | `write <characteristic> <hex>` | `OK` (write with response) |
 | `notified <characteristic>` | latest notification as hex, or empty before the first one |
+| `forget <characteristic>` | `OK`; clears the cached notification so that a repeated value can be detected |
 
 Characteristic names follow `GATT_PROFILE` in `src/jtDevice/jtDevMicrobit.js`
 (for example `buttonAState`, `magnetometerBearing`, `ledText`). The micro:bit

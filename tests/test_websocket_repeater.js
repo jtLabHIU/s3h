@@ -575,8 +575,32 @@ test('micro:bit notifications are cached until the device disconnects', async t 
     ble.emit('notification', {name: 'x', characteristic: 'buttonAState', hex: '01'});
     ble.emit('notification', {name: 'x', characteristic: 'buttonAState', hex: '02'});
     assert.equal(await notified(), '02');
+    assert.equal((await repeater.execMicrobitCommand({command: 'forget buttonAState'})).message, 'OK');
+    assert.equal(await notified(), '');
+    ble.emit('notification', {name: 'x', characteristic: 'buttonAState', hex: '02'});
+    assert.equal(await notified(), '02');
     ble.emit('disconnected', {name: 'x', reason: 'micro:bit disconnected.'});
     assert.equal(await notified(), '');
+});
+
+test('micro:bit polling requests are answered without flooding the log', async t => {
+    const ble = createBle();
+    const {connect, logs} = await createRepeater(t, {}, {ble});
+    const client = await connect();
+    await waitFor(() => logs.includes('commServ accept client'));
+    const before = logs.length;
+    const reply = async text => {
+        const message = once(client, 'message');
+        client.send(text);
+        return JSON.parse((await message)[0]);
+    };
+
+    assert.equal((await reply('1:microbit:sync:notified buttonAState')).result, true);
+    assert.equal((await reply('2:microbit:sync:status')).result, true);
+    assert.equal((await reply('3:microbit:sync:read buttonAState')).result, true);
+    assert.equal(logs.length, before, 'polling requests and reads are not logged');
+    await reply('4:microbit:sync:write ledText 4869');
+    assert.ok(logs.some(line => line.includes('handleCommand: write ledText 4869')));
 });
 
 test('the micro:bit is disconnected when the last client closes', async t => {

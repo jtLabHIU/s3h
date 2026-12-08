@@ -314,7 +314,9 @@ class jtWebSockRepeater{
                         this.log('commSock accept a sequential command:', request.target, request.type, request.command);
                         this._requestQue.push(request);
                     }else{
-                        this.log('commSock accept an immediate command:', request.target, request.type, request.command);
+                        if(!this.isPollingRequest(request)){
+                            this.log('commSock accept an immediate command:', request.target, request.type, request.command);
+                        }
                         this.handleCommands(request);
                     }
                 });
@@ -434,7 +436,12 @@ class jtWebSockRepeater{
      * @param {WSRPacket} request
      */
     async handleCommands(request){
-        this.log('handleCommand:', request.command);
+        // Polling requests and sensor reads repeat many times a second and would flood the log;
+        // a failed micro:bit command is still logged by execMicrobitCommand.
+        const quiet = this.isPollingRequest(request);
+        if(!quiet){
+            this.log('handleCommand:', request.command);
+        }
         let response = request;
         // command for client
         if(request.target == 'client'){
@@ -459,7 +466,20 @@ class jtWebSockRepeater{
             response = await this.execModuleCommand(request);
         }
         const sender = await this.sendResponse(response);
-        this.log('request finish:', sender);
+        if(!quiet){
+            this.log('request finish:', sender);
+        }
+    }
+
+    /**
+     * tell whether a request is a repeated micro:bit request (latest notification, status or read)
+     * @param {WSRPacket} request
+     * @returns {boolean}
+     */
+    isPollingRequest(request){
+        return request.target == 'microbit' &&
+            (request.command == 'status' || request.command.startsWith('notified ') ||
+                request.command.startsWith('read '));
     }
 
     /**
@@ -754,6 +774,7 @@ class jtWebSockRepeater{
      * - read <characteristic>         -> hex
      * - write <characteristic> <hex>  -> 'OK'
      * - notified <characteristic>     -> latest notification as hex, or '' if none yet
+     * - forget <characteristic>       -> clears the cached notification ('OK')
      * @param {WSRPacket} req
      */
     async execMicrobitCommand(req){
@@ -805,6 +826,11 @@ class jtWebSockRepeater{
             }else if(command == 'notified'){
                 response.result = true;
                 response.message = this._microbitNotified.get(argument) || '';
+            }else if(command == 'forget'){
+                // Lets a client tell a new notification from an identical earlier one.
+                this._microbitNotified.delete(argument);
+                response.result = true;
+                response.message = 'OK';
             }
         }catch(e){
             this.log('micro:bit command failed:', command, e.message);
