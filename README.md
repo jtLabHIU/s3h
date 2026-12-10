@@ -71,11 +71,11 @@ The packaging regression test uses Windows PowerShell from WSL:
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
 ```
 
-The JavaScript regression tests use Windows Node.js; the WebSocket tests use
-loopback connections:
+The JavaScript regression tests (`tests/test_*.js`) use Windows Node.js; the
+WebSocket tests use loopback connections:
 
 ```sh
-node --test tests/test_device_uuid.js tests/test_websocket_repeater.js tests/test_wifi_arp.js tests/test_ping.js tests/test_jtShell_encoding.js tests/test_device_fetch.js tests/test_jtDevMicrobit.js tests/test_jtDevBLE.js tests/test_jtDevBLEHost.js tests/test_jtDebugConsole.js
+npm test
 ```
 
 The micro:bit and Bluetooth host tests use fake noble, micro:bit and utility

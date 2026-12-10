@@ -4,7 +4,7 @@
   "description": "jtLab Scratch 3 Helper app",
   "main": "./src/startup.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test tests/test_*.js",
     "start": "set JTS3H_MODE_DEVSERV= && npx electron .",
     "devserv": "set JTS3H_MODE_DEVSERV=true && npx electron .",
     "dist": "bash ./scripts/build.command",
