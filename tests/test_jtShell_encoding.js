@@ -8,7 +8,7 @@ const shellPath = require.resolve('../src/jtShell');
 const japaneseCp932 = Buffer.from('93fa967b8cea', 'hex');
 const japanese = '日本語';
 
-function loadShell(execError = null) {
+function loadShell(execError = null, realProcess = false) {
     const mocks = {
         './jtDebugConsole': {logger: {log: () => {}}},
         child_process: {
@@ -26,6 +26,7 @@ function loadShell(execError = null) {
             }
         }
     };
+    if (realProcess) delete mocks.child_process;
     const originalLoad = Module._load;
     Module._load = function(request, parent, ...args) {
         if (parent && parent.filename === shellPath && Object.hasOwn(mocks, request)) {
@@ -100,4 +101,25 @@ test('spawn streams multi-megabyte output without exec buffering', async () => {
     assert.equal(code, 0);
     assert.equal(stdoutLength, 2097152);
     assert.equal(stderrLength, 2097152);
+});
+
+test('execFilePromise passes arguments literally without a command shell', async () => {
+    const {shell} = loadShell(null, true);
+    const args = ['x" & echo injected & "', '%PATH%', 'a b', '^|<>&', '日本語', 'end\\'];
+    const result = await shell.execFilePromise(process.execPath, [
+        '-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', ...args
+    ]);
+    assert.equal(result.error, null);
+    assert.deepEqual(JSON.parse(result.stdout), args);
+});
+
+test('execFilePromise decodes UTF-8 and CP932 output and reports failure', async () => {
+    const {shell} = loadShell(null, true);
+    for (const hex of [japaneseCp932.toString('hex'), Buffer.from(japanese).toString('hex')]) {
+        const result = await shell.execFilePromise(process.execPath, [
+            '-e', `process.stdout.write(Buffer.from("${hex}", "hex")); process.exitCode = 3`
+        ]);
+        assert.equal(result.stdout, japanese);
+        assert.equal(result.error.code, 3);
+    }
 });

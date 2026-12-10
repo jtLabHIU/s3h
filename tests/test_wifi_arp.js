@@ -26,6 +26,7 @@ function setup(t, {output = arpOutput, arpError = null, pingResult = {alive: tru
 
     const logs = [];
     const commands = [];
+    const programs = [];
     const pingCalls = [];
     let elapsed = 0;
     t.mock.method(Date, 'now', () => elapsed);
@@ -48,12 +49,18 @@ function setup(t, {output = arpOutput, arpError = null, pingResult = {alive: tru
             execPromise: async command => {
                 commands.push(command);
                 return {error: null, stdout: '', stderr: ''};
+            },
+            execFilePromise: async (file, args) => {
+                programs.push([file, ...args]);
+                commands.push('netsh ' + args.join(' '));
+                return {error: null, stdout: '', stderr: ''};
             }
         },
         './jtDevice/jtSleep': async ms => { elapsed += ms; },
         './jtNetUtil': NetUtil,
         './jtDebugConsole': {logger: {log: (...args) => logs.push(args)}}
     };
+    const shell = mocks['./jtShell'];
     const originalLoad = Module._load;
     Module._load = function(request, parent, ...args) {
         if (parent && parent.filename === wifiPath && Object.hasOwn(mocks, request)) {
@@ -79,7 +86,7 @@ function setup(t, {output = arpOutput, arpError = null, pingResult = {alive: tru
         Object.defineProperty(process, 'platform', originalPlatform);
         delete require.cache[wifiPath];
     });
-    return {wifi, logs, commands, pingCalls, getArpCalls: () => arpCalls, elapsed: () => elapsed};
+    return {wifi, shell, logs, commands, programs, pingCalls, getArpCalls: () => arpCalls, elapsed: () => elapsed};
 }
 
 test('Japanese ARP output resolves the last matching MAC with one lookup', async t => {
@@ -159,7 +166,6 @@ test('switching devices preserves the infrastructure AP', async t => {
 test('starting on the device SSID does not save it as an infrastructure AP', async t => {
     const {wifi} = setup(t);
     wifi.scan = async () => 1;
-    wifi.getPassword = async network => network;
     await wifi.init(false, 'Tello');
     assert.equal(wifi._infraAP, null);
 });
@@ -209,7 +215,7 @@ function simulateInterface(fixture, ssid) {
     const state = {ssid, connection: ssid ? 'connected' : 'disconnected'};
     wifi._queryIfaceState = async () => {
         const command = commands.at(-1) || '';
-        const connect = command.match(/^netsh wlan connect name="([^"]*)"/);
+        const connect = command.match(/^netsh wlan connect name=(.*) ssid=/);
         if (command === 'netsh wlan disconnect') {
             Object.assign(state, {ssid: null, connection: 'disconnected'});
         } else if (connect) {
@@ -223,7 +229,6 @@ function simulateInterface(fixture, ssid) {
     };
     wifi.scan = async () => 1;
     wifi.lookup = async ssid => ({ssid, mac: '60:60:1f:d2:d5:55'});
-    wifi.getPassword = async network => network;
     return state;
 }
 const tello = {ssid: 'Tello', mac: '60:60:1f:d2:d5:55'};
@@ -252,7 +257,9 @@ test('a network that s3h did not connect to is never disconnected', async t => {
 test('leaving a device returns to the network used before it', async t => {
     const {wifi, commands, state} = await connectDevice(t, 'Internet');
     assert.equal(await wifi.leaveDevice(), true);
-    assert.deepEqual(changes(commands), ['netsh wlan disconnect', 'netsh wlan connect name="Internet"']);
+    assert.deepEqual(changes(commands), [
+        'netsh wlan disconnect', 'netsh wlan connect name=Internet ssid=Internet'
+    ]);
     assert.equal(state.ssid, 'Internet');
 
     // The latest network counts when the user has changed it before the next connection.
@@ -261,7 +268,7 @@ test('leaving a device returns to the network used before it', async t => {
     await wifi.init(false, tello.ssid);
     assert.equal((await wifi.connect(tello, '192.168.10.1')).success, true);
     assert.equal(await wifi.leaveDevice(), true);
-    assert.equal(changes(commands).at(-1), 'netsh wlan connect name="Other"');
+    assert.equal(changes(commands).at(-1), 'netsh wlan connect name=Other ssid=Other');
 });
 
 test('leaving a device only disconnects when there was no network before it', async t => {
@@ -282,4 +289,35 @@ test('an explicit request leaves a device that the user connected to', async t =
     simulateInterface(fixture, 'Tello');
     assert.equal(await fixture.wifi.leaveDevice('Tello'), true);
     assert.deepEqual(changes(fixture.commands), ['netsh wlan disconnect']);
+});
+
+test('SSIDs never reach a command shell', async t => {
+    const ssid = 'x" & calc & "%PATH%';
+    const fixture = setup(t);
+    const {wifi, programs} = fixture;
+    const connectByNetsh = Object.getPrototypeOf(wifi)._connectByNetsh;
+    simulateInterface(fixture, ssid);
+    const shellCommands = [];
+    const execPromise = fixture.shell.execPromise;
+    fixture.shell.execPromise = command => {
+        shellCommands.push(command);
+        return execPromise(command);
+    };
+    fixture.shell.writeFileSync = () => {};
+    fixture.shell.temp = () => 'C:\\Temp';
+    t.mock.method(fs, 'existsSync', () => true);
+    t.mock.method(fs, 'unlinkSync', () => {});
+
+    // Remember it as the infrastructure AP, return to it, and connect to it as a device.
+    await wifi.init(false, 'Tello');
+    assert.equal(wifi._infraAP.ssid, ssid);
+    await wifi.connectToInfraAP();
+    assert.equal((await connectByNetsh.call(wifi, {ssid})).success, true);
+    assert.equal(programs.length, 2);
+    for (const [file, ...args] of programs) {
+        assert.match(file, /System32\\netsh\.exe$/i);
+        assert.deepEqual(args, ['wlan', 'connect', `name=${ssid}`, `ssid=${ssid}`]);
+    }
+    assert.ok(shellCommands.length > 0);
+    assert.ok(shellCommands.every(command => !command.includes('calc')));
 });

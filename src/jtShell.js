@@ -301,6 +301,44 @@ class jtShell{
     }
 
     /**
+     * run a program without a command shell
+     *  - use this for arguments from outside such as SSIDs, because a shell would interpret them
+     *  - the codepage is not set, so the output may be localized
+     * @param {string} file - the full path of the program
+     * @param {string[]} [args] - list of string arguments
+     * @param {object} [options] - specific options
+     * @returns {Promise<object>} - resolves {error, stdout, stderr}, never rejects
+     */
+    execFilePromise(file, args = [], options = null){
+        return new Promise( (resolve) => {
+            child_process.execFile(
+                file, args,
+                this._mergeOptions(Object.assign({windowsHide: true}, options, {shell: false})),
+                (error, stdout, stderr) => {
+                    resolve({
+                        error: error,
+                        stdout: this._decodeLocalized(stdout),
+                        stderr: this._decodeLocalized(stderr)
+                    });
+                }
+            );
+        });
+    }
+
+    /**
+     * decode output that is either UTF-8 or Japanese CP932
+     * @param {Buffer} source
+     * @returns {string}
+     */
+    _decodeLocalized(source){
+        try{
+            return new TextDecoder('utf-8', {fatal: true}).decode(source);
+        }catch(e){
+            return iconv.decode(source, 'cp932');
+        }
+    }
+
+    /**
      * wraped spawn
      *  - stdout/stderr of the returned object are decoded text streams
      * @param {string} arg_command - the command to run
@@ -463,6 +501,9 @@ function exec(arg_command, arg_options, arg_callback){
 function execPromise(arg_command, arg_options){
     return shell.execPromise(arg_command, arg_options);
 }
+function execFilePromise(file, args, options){
+    return shell.execFilePromise(file, args, options);
+}
 function spawn(arg_command, arg_args, arg_options){
     return shell.spawn(arg_command, arg_args, arg_options);
 }
@@ -477,6 +518,7 @@ module.exports = {
     syncExec,
     exec,
     execPromise,
+    execFilePromise,
     spawn,
     writeFileSync,
     isWin32,

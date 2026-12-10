@@ -14,6 +14,7 @@
  */
 
 const fs = require('fs');
+const path = require('path');
 const arp = require('@network-utils/arp-lookup');
 const shell = require('./jtShell');
 const sleep = require('./jtDevice/jtSleep');
@@ -217,11 +218,11 @@ class jtWiFi{
             state.ssid !== targetSSID && state.ssid !== this._deviceSSID &&
             (!this._infraAP || this._infraAP.ssid !== state.ssid)){
             const network = await this.lookup(state.ssid);
-            this._infraAP = await this.getPassword({
+            this._infraAP = {
                 ssid: state.ssid,
                 mac: network ? network.mac : null,
                 ip: null
-            });
+            };
         }
 
         return result;
@@ -445,7 +446,7 @@ class jtWiFi{
                 await this.disconnect();
             }
             await this.scan();
-            await shell.execPromise('netsh wlan connect name="' + this._infraAP.ssid + '"');
+            await this._netshConnect(this._infraAP.ssid);
             await this.refreshIfaceState();
         }
     }
@@ -530,6 +531,17 @@ class jtWiFi{
     }
 
     /**
+     * request connection to a saved profile by netsh
+     *  - anyone nearby can choose an SSID, so it must never reach a command shell
+     * @param {string} ssid
+     * @returns {Promise<object>} - {error, stdout, stderr}
+     */
+    _netshConnect(ssid){
+        const netsh = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'netsh.exe');
+        return shell.execFilePromise(netsh, ['wlan', 'connect', 'name=' + ssid, 'ssid=' + ssid]);
+    }
+
+    /**
      * request connection by netsh and wait until the state is confirmed
      * @param {Network} network - AP which try to connect
      * @returns {object} - {success, msg}
@@ -556,9 +568,7 @@ class jtWiFi{
             }
         }
 
-        const connect = await shell.execPromise(
-            'netsh wlan connect name="' + network.ssid + '" ssid="' + network.ssid + '"'
-        );
+        const connect = await this._netshConnect(network.ssid);
         if(connect.error){
             result.msg = 'connection request failed: '
                 + connect.stdout + connect.stderr;
@@ -731,28 +741,6 @@ class jtWiFi{
         }
     }
 
-    /**
-     * get Wi-Fi password from network profiles to Network object
-     * 
-     * @param {Network} network - target network
-     * @returns {Network} - network.password added if success to get password
-     * 
-     * @notice works on win32 only
-     */
-    async getPassword(network = {ssid:null}){
-        let result = network;
-        if(shell.isWin32() && network.ssid){
-            const command = `netsh wlan show profiles name="${network.ssid}" key=clear`
-            try{
-                const response = await shell.execPromise(command);
-                const regexp = /^\s*Key Content\s*: (.+)\s*$/gm.exec(response.stdout);
-                if(regexp){
-                    result.password = regexp[1];
-                }
-            }catch(e){}
-        }
-        return result;
-    }
     
     log(msg, ...msgs){
         logger.log(msg, ...msgs);
