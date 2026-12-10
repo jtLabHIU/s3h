@@ -32,7 +32,8 @@
     "files": [
       "**/*",
       "!jtS3H-win32-x64{,/**/*}",
-      "!.jts3h-build-*{,/**/*}"
+      "!.jts3h-build-*{,/**/*}",
+      "!packages{,/**/*}"
     ],
     "win": {
       "signAndEditExecutable": false

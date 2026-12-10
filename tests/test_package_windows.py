@@ -3,6 +3,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -102,6 +103,61 @@ class PackageWindowsTests(unittest.TestCase):
         self.assertTrue((self.output / "resources/app/asset").is_dir())
         self.assertFalse(list(self.directory.glob(".jts3h-build-*")))
 
+    def test_running_output_is_preserved(self):
+        system = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command", "[Console]::Write($env:SystemRoot)"], text=True,
+        )
+        shell = Path(subprocess.check_output(["wslpath", "-u", system], text=True).strip()) / "System32/cmd.exe"
+        for name in ("jtS3H.exe", "win-unpacked/Scratch 3.exe"):
+            with self.subTest(name):
+                executable = self.output / name
+                executable.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(shell, executable)
+                executable.chmod(0o755)
+                marker = self.output / "previous.txt"
+                marker.write_text("previous")
+                process = subprocess.Popen(
+                    [str(executable), "/d", "/k", "echo ready"],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                )
+                try:
+                    # Wait until Windows has started the executable.
+                    self.assertTrue(process.stdout.readline())
+                    for arguments in (("-Overwrite",), ("-CheckRunning",)):
+                        result = self.run_package(*arguments)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("running or in use", result.stderr)
+                        self.assertTrue(executable.is_file())
+                        self.assertEqual(marker.read_text(), "previous")
+                        self.assertFalse(list(self.directory.glob(".jts3h-build-*")))
+                finally:
+                    # Stop only this copy; killing the WSL launcher can leave it running.
+                    environment = self.environment.copy()
+                    environment["JTS_TEST_EXE"] = subprocess.check_output(
+                        ["wslpath", "-w", str(executable)], text=True,
+                    ).strip()
+                    environment["WSLENV"] += ":JTS_TEST_EXE"
+                    subprocess.run(
+                        ["powershell.exe", "-NoProfile", "-Command",
+                         "Get-Process | Where-Object { $_.Path -eq $env:JTS_TEST_EXE } | Stop-Process -Force"],
+                        env=environment, check=True, timeout=30,
+                    )
+                    process.wait(timeout=30)
+                    process.stdin.close()
+                    process.stdout.close()
+
+                # Wait until Windows releases the stopped executable.
+                for _ in range(20):
+                    result = self.run_package("-CheckRunning")
+                    if result.returncode == 0:
+                        break
+                    time.sleep(0.5)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(marker.read_text(), "previous")
+                result = self.run_package("-Overwrite")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse(marker.exists())
+
     def test_build_command_runs_windows_packager_and_assembles_package(self):
         windows_node = subprocess.run(
             ["powershell.exe", "-NoProfile", "-Command",
@@ -130,7 +186,7 @@ class PackageWindowsTests(unittest.TestCase):
             env=self.environment, capture_output=True, text=True, errors="replace", timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual((self.output / "asset/ffplay.exe").read_bytes(), b"ffplay")
+        self.assertEqual((self.output / "resources/app/asset/ffplay.exe").read_bytes(), b"ffplay")
         self.assertEqual((self.output / "win-unpacked/Scratch 3.exe").read_bytes(), b"desktop")
         marker = self.output / "marker"
         marker.write_text("existing")

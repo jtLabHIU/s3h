@@ -17,6 +17,14 @@ desktop_dir="${1:-$repo_dir/../scratch-desktop/dist/win-unpacked}"
 output_dir="$repo_dir/jtS3H-win32-x64"
 packager="$script_dir/package-windows.ps1"
 
+# Compare files by SHA-256; cmp is very slow on Windows drives under WSL.
+same_file() {
+    local first second
+    first="$(sha256sum < "$1")" || return 1
+    second="$(sha256sum < "$2")" || return 1
+    [ "$first" == "$second" ]
+}
+
 # Check prerequisites and the external applications before replacing output.
 if [ ! -f "$desktop_dir/Scratch 3.exe" ]; then
     echo "Error: Windows Scratch Desktop build not found: $desktop_dir" >&2
@@ -40,7 +48,7 @@ for name in WiFiManager ffplay; do
     executable="$repo_dir/packages/$name/$name.exe"
     if [ "$name" == "ffplay" ]; then executable="$repo_dir/packages/ffplay/bin/ffplay.exe"; fi
     if [ ! -s "$repo_dir/packages/$name/LICENSE" ] || [ ! -s "$executable" ] ||
-       ! cmp -s -- "$executable" "$repo_dir/asset/$name.exe"; then
+       ! same_file "$executable" "$repo_dir/asset/$name.exe"; then
         echo "Error: $name package, license, or matching asset is missing. Prepare external applications first." >&2
         exit 1
     fi
@@ -96,13 +104,13 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '
     if (-not $?) { exit 1 }
 '
 
-# Assemble the runtime layout expected by startup.js.
+# Check the assets that electron-builder packaged.
 if [ ! -f "$output_dir/jtS3H.exe" ] || [ ! -d "$output_dir/resources/app/asset" ]; then
     echo "Error: electron-builder did not produce the expected jtS3H files." >&2
     exit 1
 fi
 for name in WiFiManager ffplay; do
-    if ! cmp -s -- "$repo_dir/asset/$name.exe" "$output_dir/resources/app/asset/$name.exe"; then
+    if ! same_file "$repo_dir/asset/$name.exe" "$output_dir/resources/app/asset/$name.exe"; then
         echo "Error: Packaged asset does not match: $name.exe" >&2
         exit 1
     fi
@@ -111,9 +119,16 @@ if [ -e "$output_dir/packages" ] || [ -L "$output_dir/packages" ]; then
     echo "Error: Unexpected packages directory in build output: $output_dir/packages" >&2
     exit 1
 fi
-if ! cp -R -- "$output_dir/resources/app/asset" "$output_dir/asset" ||
-   ! cp -R -- "$repo_dir/packages" "$output_dir/packages" ||
-   ! cp -R -- "$desktop_dir" "$output_dir/win-unpacked"; then
+# The app uses resources/app/asset; packages only keeps the licenses and documents of those executables.
+for name in WiFiManager ffplay; do
+    if ! mkdir -p -- "$output_dir/packages/$name" ||
+       ! find "$repo_dir/packages/$name" -maxdepth 1 -type f ! -iname '*.exe' \
+           -exec cp -t "$output_dir/packages/$name" -- {} +; then
+        echo "Error: Could not copy the $name license and documents to $output_dir." >&2
+        exit 1
+    fi
+done
+if ! cp -R -- "$desktop_dir" "$output_dir/win-unpacked"; then
     echo "Error: Could not assemble jtS3H in $output_dir." >&2
     exit 1
 fi

@@ -8,6 +8,7 @@
  */
 
 const {app, BrowserWindow, Menu, Tray} = require('electron');
+const path = require('path');
 const sleep = require('./jtDevice/jtSleep');
 
 //#ifdef(mblock_mod)
@@ -22,6 +23,9 @@ const WSR = require('./jtWebSockRepeater');
 const BLEHost = require('./jtDevice/jtDevBLEHost');
 
 const shell = require('./jtShell');
+// Do not depend on the directory from which the app was launched.
+const iconPath = path.join(app.getAppPath(), 'asset', 'icon.png');
+
 let mainWindow = null;
 let tray = null;
 let repeater = null;
@@ -80,7 +84,7 @@ app.on('ready', function() {
     'min-hight': 480,
     'show': false,
     'accept-first-mouse': true,
-    icon: 'asset/icon.png'    
+    icon: iconPath
   });
   mainWindow.loadURL('file://' + __dirname + '/index.html');
 
@@ -92,7 +96,7 @@ app.on('ready', function() {
     app.quit();
   });
 
-  tray = new Tray('./asset/icon.png');
+  tray = new Tray(iconPath);
   var contextMenu = Menu.buildFromTemplate([
       { label: 'exit', click(menuItem){ app.quit(); } }
   ]);
@@ -112,8 +116,8 @@ if(!app.terminating){
 if(!mblock_mod){
   if(process.env.JTS3H_MODE_DEVSERV === undefined || process.env.JTS3H_MODE_DEVSERV.trim() != 'true'){
     let pathAdd = '..\\..\\';
-    const path = app.getAppPath().split('\\');
-    if(path[path.length-1].replace(/\r?\n/g, '').trim() === 's3h'){
+    const appDirectory = path.basename(app.getAppPath());
+    if(appDirectory.replace(/\r?\n/g, '').trim() === 's3h'){
       pathAdd = 'jtS3H-win32-x64\\';
     }
     shell.exec('".\\' + pathAdd + 'win-unpacked\\Scratch 3.exe"', (error) => {

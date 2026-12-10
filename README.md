@@ -32,8 +32,8 @@ and possibly `package-lock.json`. Do not reuse Linux `node_modules` for Windows.
 The second command downloads the Windows Electron executable if necessary;
 jtScratch's `start s3h` requires it even before the first Electron launch.
 The third command prepares the external applications described below. The fourth
-creates `jtS3H-win32-x64` containing jtS3H, its assets, packages, and a
-copy of the existing Desktop build. It refuses to overwrite an existing output
+creates `jtS3H-win32-x64` containing jtS3H, its assets, the licenses of its
+external applications, and a copy of the existing Desktop build. It refuses to overwrite an existing output
 directory, including one left by a failed build; inspect and remove or move it
 yourself before retrying. It does not publish an installer.
 The package uses electron-builder with ASAR disabled and may rebuild native
@@ -43,6 +43,8 @@ dependencies, changing `node_modules`.
 an existing unpacked Desktop and allows replacing the jtS3H output. jtScratch
 uses this form for `build s3h` and `build dist`; `npm run dist` without
 arguments retains the no-overwrite behavior.
+If the existing output is running, packaging stops without changing it; close
+jtS3H and Scratch Desktop and try again.
 
 ## External applications
 
@@ -60,7 +62,8 @@ WSL's `wslpath` or Git Bash's `cygpath`. On APT-based systems it attempts to
 install missing jq, unzip, or coreutils using sudo; otherwise install missing
 tools before running it. FFmpeg's archive and extracted files require
 substantial disk space. The build checks that package executables and assets
-match and includes `packages/` and its licenses in the local output.
+match. The output keeps the executables only in `resources/app/asset`, and their
+licenses and documents in `packages`.
 Before sharing the output, separately check each application's license and
 corresponding-source requirements; Git ignore rules do not prevent sharing.
 

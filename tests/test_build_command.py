@@ -82,8 +82,12 @@ fi
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.output / "win-unpacked/Scratch 3.exe").read_bytes(), b"desktop")
         for name in ("WiFiManager", "ffplay"):
-            self.assertEqual((self.output / f"asset/{name}.exe").read_bytes(), name.encode())
+            self.assertEqual((self.output / f"resources/app/asset/{name}.exe").read_bytes(), name.encode())
             self.assertTrue((self.output / f"packages/{name}/LICENSE").is_file())
+        # Executables are not duplicated; only their licenses and documents are kept.
+        self.assertTrue((self.output / "packages/ffplay/README.txt").is_file())
+        self.assertFalse(list((self.output / "packages").rglob("*.exe")))
+        self.assertFalse((self.output / "asset").exists())
         marker = self.output / "marker"
         marker.write_text("existing")
         result = self.build()
