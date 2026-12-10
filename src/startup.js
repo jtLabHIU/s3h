@@ -76,6 +76,25 @@ app.on('before-quit', () => {
   }
 });
 
+// Finish leaving the Tello network before exiting, but never block the exit for long.
+let cleanup = null;
+let cleanupFinished = false;
+app.on('will-quit', event => {
+  if(cleanupFinished || !repeater){
+    return;
+  }
+  event.preventDefault();
+  if(!cleanup){
+    const timeout = new Promise(resolve => setTimeout(resolve, 15000));
+    const closing = Promise.resolve().then(() => repeater.close())
+      .catch(error => console.log('repeater cleanup failed:', error));
+    cleanup = Promise.race([closing, timeout]).then(() => {
+      cleanupFinished = true;
+      app.quit();
+    });
+  }
+});
+
 app.on('ready', function() {
   mainWindow = new BrowserWindow({
     width: 800,
@@ -89,9 +108,6 @@ app.on('ready', function() {
   mainWindow.loadURL('file://' + __dirname + '/index.html');
 
   mainWindow.on('closed', function() {
-    if(repeater){
-      repeater.close();
-    }
     mainWindow = null;
     app.quit();
   });

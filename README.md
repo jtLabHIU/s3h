@@ -83,7 +83,11 @@ node --test tests/test_device_uuid.js tests/test_websocket_repeater.js tests/tes
 The micro:bit and Bluetooth host tests use fake noble, micro:bit and utility
 process objects; they do not touch the Bluetooth adapter.
 
-The repeater accepts text requests; binary WebSocket messages are logged and
+The repeater accepts WebSocket connections from the same PC only: it listens on
+127.0.0.1 and rejects browsers whose page is neither Scratch Desktop nor an
+editor opened from localhost. Open the development editor with a `localhost` or
+`127.0.0.1` URL, not with the PC's LAN address.
+It accepts text requests; binary WebSocket messages are logged and
 ignored. Closing the repeater disconnects its existing WebSocket clients.
 Requests and replies are associated with their originating WebSocket client.
 Closing one helper connection does not stop another connected client's command
@@ -110,11 +114,17 @@ connection lifecycle changes is pending; other OSes have not been validated.
 The `ping` module uses the system ping command; its raw output may be garbled
 on Japanese Windows, so connection checks use the parsed `alive` value rather
 than localized output text. The command must be available.
+On exit, jtS3H leaves the current Wi-Fi network only if it is the Tello network
+that jtS3H itself connected to, and returns to the network used before it. The
+Tello disconnect command returns to that network as well. Any other network is
+left untouched.
+
 Each connection attempt refreshes the Wi-Fi state and verifies the target host,
 even when device sockets already exist. SSID changes or disconnection discard
 the previous host, IP, UDP sockets, received status, and stream viewer. The
 `isAlive` request also checks host reachability rather than cached Wi-Fi state
-alone. Retrying does not overwrite the initially saved infrastructure AP.
+alone. The infrastructure AP is the one used just before connecting to Tello;
+retrying or switching to another Tello does not overwrite it.
 
 On Windows, DNS deregistration of the previous network can delay Tello IPv4
 readiness. In local comparison tests, disabling "Register this connection's
@@ -181,16 +191,6 @@ see also `readme_scratch.md`
 
 ## modify wifi-control module
 - add `chcp 437 & ` into before `netsh` of line 69 & 163
-
-## webpack proxy
-- add proxy entry into line 24 of `webpack.config.js` on `scratch-gui`
-```
-        proxy: {
-            'jtS3H': {
-                target: 'http://localhost:5963'
-            }
-        }
-```
 
 ## further information
 - [wifi-control](https://www.npmjs.com/package/wifi-control)

@@ -40,14 +40,6 @@ async function createRepeater(t, overrides = {}, {runSequencer = false, ble = nu
         './jtNetUtil': class {},
         net: {createConnection: () => meshSocket}
     };
-    class LocalServer extends WebSocket.Server {
-        constructor(options) {
-            super({...options, host: '127.0.0.1'});
-        }
-    }
-    const localWebSocket = Object.create(WebSocket);
-    localWebSocket.Server = LocalServer;
-    mocks.ws = localWebSocket;
     Object.assign(mocks, overrides);
     Module._load = function(request, parent, ...args) {
         if (parent && parent.filename === repeaterPath && Object.hasOwn(mocks, request)) {
@@ -120,6 +112,30 @@ test('Mesh start returns one network information snapshot', async t => {
     assert.equal(response.result, true);
     assert.equal(response.message, '192.0.2.1 (ethernet)');
     assert.equal(lookups, 1);
+});
+
+test('only clients on this PC that are not other web sites are accepted', async t => {
+    const {server, logs, connect} = await createRepeater(t);
+    const {address, port} = server.address();
+    assert.equal(address, '127.0.0.1');
+
+    const request = origin => new Promise(resolve => {
+        const client = new WebSocket(`ws://127.0.0.1:${port}/jtS3H`, {headers: {Origin: origin}});
+        client.on('open', () => { client.terminate(); resolve('open'); });
+        client.on('error', error => resolve(error.message));
+    });
+    for (const origin of ['file://', 'http://localhost:8601', 'http://127.0.0.1:8601',
+        'http://[::1]:8601', 'https://localhost']) {
+        assert.equal(await request(origin), 'open', origin);
+    }
+    for (const origin of ['https://example.com', 'http://localhost.example.com', 'http://localhost@example.com',
+        'http://192.0.2.1:8601', 'null', '', 'file://server']) {
+        assert.match(await request(origin), /401/, origin);
+    }
+    assert.ok(logs.some(line => line.includes('rejected a client from https://example.com')));
+
+    // Clients other than browsers do not send Origin.
+    await connect();
 });
 
 test('text requests preserve colons and return the existing JSON response', async t => {
@@ -213,6 +229,39 @@ for (const closing of ['older', 'newer']) {
         repeater._device.status = undefined;
     });
 }
+
+test('closing waits for leaving the device network without disconnecting Wi-Fi itself', async t => {
+    const {repeater} = await createRepeater(t);
+    const calls = [];
+    let release;
+    repeater.stop = Object.getPrototypeOf(repeater).stop;
+    repeater.stopStreamViewer = async () => {};
+    repeater._wifi.disconnect = async () => calls.push('disconnect');
+    repeater._wifi.leaveDevice = ssid => {
+        calls.push(['leave', ssid]);
+        return new Promise(resolve => { release = resolve; });
+    };
+    let closed = false;
+    const closing = repeater.close().then(() => { closed = true; });
+    assert.equal(repeater.close(), repeater._closing);
+    await waitFor(() => release);
+    await delay(20);
+    assert.equal(closed, false);
+    release();
+    await closing;
+    assert.deepEqual(calls, [['leave', undefined]]);
+});
+
+test('the disconnect command leaves the selected device network', async t => {
+    const {repeater} = await createConnectionRepeater(t);
+    const calls = [];
+    repeater.stop = async ssid => calls.push(ssid);
+    repeater.restart = async () => {};
+    repeater._wifi.connectionState.network.ssid = 'Tello';
+    const response = await repeater.execModuleCommand({command: 'disconnect'});
+    assert.equal(response.message, 'disconnected');
+    assert.deepEqual(calls, ['Tello']);
+});
 
 test('the sequencer skips queued requests from a disconnected client and continues serving others', async t => {
     const {repeater, connect, logs} = await createRepeater(t, {}, {runSequencer: true});
@@ -461,7 +510,7 @@ test('streamoff and shutdown stop only the owned viewer tree', async t => {
     assert.equal((await repeater.sendCommand({command: 'streamoff'})).result, true);
     assert.equal(repeater._streamViewer, null);
     await repeater.sendCommand({command: 'streamon'});
-    repeater._wifi.disconnect = async () => {};
+    repeater._wifi.leaveDevice = async () => false;
     await Object.getPrototypeOf(repeater).stop.call(repeater);
     assert.equal(repeater._streamViewer, null);
     assert.deepEqual(commands, ['taskkill /PID 1234 /T /F', 'taskkill /PID 1235 /T /F']);

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
 const {EventEmitter} = require('node:events');
+const fs = require('node:fs');
 const Module = require('node:module');
 const test = require('node:test');
 
@@ -24,6 +25,7 @@ function setup(t, {output = arpOutput, arpError = null, pingResult = {alive: tru
     Object.defineProperty(process, 'platform', {value: 'win32'});
 
     const logs = [];
+    const commands = [];
     const pingCalls = [];
     let elapsed = 0;
     t.mock.method(Date, 'now', () => elapsed);
@@ -41,7 +43,13 @@ function setup(t, {output = arpOutput, arpError = null, pingResult = {alive: tru
         stopWatchdog() { this.stopped = true; }
     }
     const mocks = {
-        './jtShell': {isWin32: () => true},
+        './jtShell': {
+            isWin32: () => true,
+            execPromise: async command => {
+                commands.push(command);
+                return {error: null, stdout: '', stderr: ''};
+            }
+        },
         './jtDevice/jtSleep': async ms => { elapsed += ms; },
         './jtNetUtil': NetUtil,
         './jtDebugConsole': {logger: {log: (...args) => logs.push(args)}}
@@ -71,7 +79,7 @@ function setup(t, {output = arpOutput, arpError = null, pingResult = {alive: tru
         Object.defineProperty(process, 'platform', originalPlatform);
         delete require.cache[wifiPath];
     });
-    return {wifi, logs, pingCalls, getArpCalls: () => arpCalls, elapsed: () => elapsed};
+    return {wifi, logs, commands, pingCalls, getArpCalls: () => arpCalls, elapsed: () => elapsed};
 }
 
 test('Japanese ARP output resolves the last matching MAC with one lookup', async t => {
@@ -141,17 +149,11 @@ test('SSID changes discard the old host and emit disconnection before connection
     assert.equal(wifi._watchdog, null);
 });
 
-test('reinitializing after switching SSIDs preserves the original infrastructure AP', async t => {
-    const {wifi} = setup(t);
-    wifi.scan = async () => 1;
-    wifi.lookup = async ssid => ({ssid, mac: '60:60:1f:d2:d5:55'});
-    wifi.getPassword = async network => network;
-    await wifi.init();
-    wifi._queryIfaceState = async () => ({
-        success: true, msg: 'success', ssid: 'Other', connection: 'connected', power: true
-    });
-    await wifi.init();
-    assert.equal(wifi._infraAP.ssid, 'Tello');
+test('switching devices preserves the infrastructure AP', async t => {
+    const {wifi, state} = await connectDevice(t, 'Internet');
+    assert.equal(state.ssid, 'Tello');
+    await wifi.init(false, 'Tello2');
+    assert.equal(wifi._infraAP.ssid, 'Internet');
 });
 
 test('starting on the device SSID does not save it as an infrastructure AP', async t => {
@@ -199,4 +201,85 @@ test('ARP command errors and invalid MACs report failure', async t => {
             assert.ok(logs.some(args => args[0] === 'connect error:'));
         });
     }
+});
+
+// Let netsh commands change a simulated Wi-Fi interface.
+function simulateInterface(fixture, ssid) {
+    const {wifi, commands} = fixture;
+    const state = {ssid, connection: ssid ? 'connected' : 'disconnected'};
+    wifi._queryIfaceState = async () => {
+        const command = commands.at(-1) || '';
+        const connect = command.match(/^netsh wlan connect name="([^"]*)"/);
+        if (command === 'netsh wlan disconnect') {
+            Object.assign(state, {ssid: null, connection: 'disconnected'});
+        } else if (connect) {
+            Object.assign(state, {ssid: connect[1], connection: 'connected'});
+        }
+        return {success: true, msg: 'success', power: true, ...state};
+    };
+    wifi._connectByNetsh = async network => {
+        Object.assign(state, {ssid: network.ssid, connection: 'connected'});
+        return {success: true, msg: 'connected'};
+    };
+    wifi.scan = async () => 1;
+    wifi.lookup = async ssid => ({ssid, mac: '60:60:1f:d2:d5:55'});
+    wifi.getPassword = async network => network;
+    return state;
+}
+const tello = {ssid: 'Tello', mac: '60:60:1f:d2:d5:55'};
+const changes = commands => commands.filter(command => /^netsh wlan (dis)?connect/.test(command));
+
+async function connectDevice(t, ssid) {
+    const fixture = setup(t);
+    const state = simulateInterface(fixture, ssid);
+    t.mock.method(fs, 'existsSync', () => true);
+    await fixture.wifi.init(false, tello.ssid);
+    assert.equal((await fixture.wifi.connect(tello, '192.168.10.1')).success, true);
+    return {...fixture, state};
+}
+
+test('a network that s3h did not connect to is never disconnected', async t => {
+    for (const ssid of ['Internet', 'Tello']) {
+        await t.test(ssid, async t => {
+            const fixture = setup(t);
+            simulateInterface(fixture, ssid);
+            assert.equal(await fixture.wifi.leaveDevice(), false);
+            assert.deepEqual(changes(fixture.commands), []);
+        });
+    }
+});
+
+test('leaving a device returns to the network used before it', async t => {
+    const {wifi, commands, state} = await connectDevice(t, 'Internet');
+    assert.equal(await wifi.leaveDevice(), true);
+    assert.deepEqual(changes(commands), ['netsh wlan disconnect', 'netsh wlan connect name="Internet"']);
+    assert.equal(state.ssid, 'Internet');
+
+    // The latest network counts when the user has changed it before the next connection.
+    Object.assign(state, {ssid: 'Other', connection: 'connected'});
+    commands.length = 0;
+    await wifi.init(false, tello.ssid);
+    assert.equal((await wifi.connect(tello, '192.168.10.1')).success, true);
+    assert.equal(await wifi.leaveDevice(), true);
+    assert.equal(changes(commands).at(-1), 'netsh wlan connect name="Other"');
+});
+
+test('leaving a device only disconnects when there was no network before it', async t => {
+    const {wifi, commands} = await connectDevice(t, null);
+    assert.equal(await wifi.leaveDevice(), true);
+    assert.deepEqual(changes(commands), ['netsh wlan disconnect']);
+});
+
+test('a network selected by the user after a device is left untouched', async t => {
+    const {wifi, commands, state} = await connectDevice(t, 'Internet');
+    Object.assign(state, {ssid: 'Other', connection: 'connected'});
+    assert.equal(await wifi.leaveDevice(), false);
+    assert.deepEqual(changes(commands), []);
+});
+
+test('an explicit request leaves a device that the user connected to', async t => {
+    const fixture = setup(t);
+    simulateInterface(fixture, 'Tello');
+    assert.equal(await fixture.wifi.leaveDevice('Tello'), true);
+    assert.deepEqual(changes(fixture.commands), ['netsh wlan disconnect']);
 });

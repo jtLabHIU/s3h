@@ -156,7 +156,12 @@ class jtWiFi{
          * @type {Network|null}
          */
         this._infraAP = null;
-        this._initialized = false;
+
+        /**
+         * SSID of the device which this module connected to by itself
+         * @type {string|null}
+         */
+        this._deviceSSID = null;
 
         this.event = new EventEmitter;
     }
@@ -207,16 +212,16 @@ class jtWiFi{
         const result = await this.scan();
 
         const state = await this._queryIfaceState();
-        if(!this._initialized && state.success){
-            if(state.connection === 'connected' && state.ssid !== targetSSID){
-                const network = await this.lookup(state.ssid);
-                this._infraAP = await this.getPassword({
-                    ssid: state.ssid,
-                    mac: network ? network.mac : null,
-                    ip: null
-                });
-            }
-            this._initialized = true;
+        // remember the latest network used before a device to return to it
+        if(state.success && state.connection === 'connected' &&
+            state.ssid !== targetSSID && state.ssid !== this._deviceSSID &&
+            (!this._infraAP || this._infraAP.ssid !== state.ssid)){
+            const network = await this.lookup(state.ssid);
+            this._infraAP = await this.getPassword({
+                ssid: state.ssid,
+                mac: network ? network.mac : null,
+                ip: null
+            });
         }
 
         return result;
@@ -596,6 +601,7 @@ class jtWiFi{
                 return {success: false, msg: this.connectionState.msg};
             }
             if(!this.connectionState.connected || this.connectionState.network.ssid !== network.ssid){
+                this._deviceSSID = network.ssid;
                 const result = await this._connectByNetsh(network);
                 logger.log('jtWifi:connect:result', result);
                 if(!result.success){
@@ -688,6 +694,26 @@ class jtWiFi{
             }
         }
         return result;
+    }
+
+    /**
+     * leave a device network and return to the network used before it
+     *  - any other network is left untouched
+     * @param {string|null} ssid - device network, default: the one this module connected to
+     * @returns {boolean} - true if the device network was left
+     */
+    async leaveDevice(ssid = this._deviceSSID){
+        if(!ssid){
+            return false;
+        }
+        // Include a connection in progress, which would complete later.
+        const state = await this._queryIfaceState();
+        if(!state.success || state.connection === 'disconnected' || state.ssid !== ssid){
+            return false;
+        }
+        await this.disconnect();
+        await this.connectToInfraAP();
+        return true;
     }
 
     /**

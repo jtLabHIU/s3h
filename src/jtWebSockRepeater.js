@@ -21,6 +21,28 @@ const { logger } = require('./jtDebugConsole');
 const { meshServer } = require('./jtMesh');
 const NetUtil = require('./jtNetUtil');
 
+// Accept WebSocket clients on this PC only.
+const COMM_HOST = '127.0.0.1';
+
+/**
+ * check the Origin header so that web sites opened in a browser on this PC cannot control devices
+ * @param {string} [origin] - Origin header of the WebSocket request
+ * @returns {boolean} - true for Scratch Desktop, a local editor, or a client other than a browser
+ */
+function isLocalOrigin(origin){
+    // Browsers always send Origin, and Scratch Desktop sends file:// because it loads local files.
+    if(origin === undefined || origin === 'file://'){
+        return true;
+    }
+    try{
+        const url = new URL(origin);
+        return ['http:', 'https:'].includes(url.protocol) &&
+            ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    }catch(e){
+        return false;
+    }
+}
+
 /**
  * - WSRPacket:
  *  request / response packet
@@ -280,7 +302,17 @@ class jtWebSockRepeater{
 
         // init WebSocket upstream server
         try{
-            this._commServ = new ws.Server({port:this._portComm});
+            this._commServ = new ws.Server({
+                host: COMM_HOST,
+                port: this._portComm,
+                verifyClient: ({req}) => {
+                    const accepted = isLocalOrigin(req.headers.origin);
+                    if(!accepted){
+                        this.log('commServ rejected a client from', req.headers.origin);
+                    }
+                    return accepted;
+                }
+            });
             this._commServ.readyState = ws.CLOSED;
             this._commServ.on('connection', (sock) => {
                 this.log('commServ accept client');
@@ -352,7 +384,7 @@ class jtWebSockRepeater{
                     'result': false,
                     'message': 'not execute yet'
                 });
-                this.stop();
+                this._stopped = this.stop();
             });
         }catch(e){
             this.log('create commServ failed at WebSocket', this._portComm);
@@ -510,22 +542,31 @@ class jtWebSockRepeater{
     }
 
     /** 
-     * stop command sequencer
+     * stop command sequencer and leave the device Wi-Fi network
+     * @param {string} [ssid] - device network to leave, default: the one connected by s3h
      */
-    async stop(){
+    async stop(ssid){
         await this.rejectRequests();
         this._watchdogTerminater = true;
         await this._deviceCleanup;
         await this._closeDeviceConnection();
-        await this._wifi.disconnect();
+        await this._wifi.leaveDevice(ssid);
         this.log('all sockets are disconnected.');
     }
 
+    /**
+     * close the WebSocket server
+     * @returns {Promise} - resolved when the cleanup is finished
+     */
     close(){
-        this._commServ.close();
-        for(const client of this._commServ.clients){
-            client.terminate();
+        if(!this._closing){
+            this._closing = new Promise(resolve => this._commServ.close(resolve))
+                .then(() => this._stopped);
+            for(const client of this._commServ.clients){
+                client.terminate();
+            }
         }
+        return this._closing;
     }
 
     async startStreamViewer(){
@@ -725,7 +766,7 @@ class jtWebSockRepeater{
             try{
                 if(this._wifi.connectionState.connected && 
                 this._wifi.connectionState.network.ssid === this._device.ssid){
-                    await this.stop();
+                    await this.stop(this._device.ssid);
                     await this.restart();
                     response.message = 'disconnected';
                 }
