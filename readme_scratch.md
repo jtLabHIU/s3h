@@ -2,8 +2,7 @@
 
 jtLab Scratch 3.0 for use with jtS3Helper
 
-- Latest release and current development branch: `dev_3.0`
-- Previous release branch: `dev191017`
+- Latest release and current development branch: `main`
 - Current upstream version: 3.18.1 (2020/12/06)
 
 for build the latest release branch, please checkout `jtScratch-desktop` branch on `scratch-gui` and `scratch-vm`

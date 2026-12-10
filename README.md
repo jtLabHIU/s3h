@@ -5,8 +5,7 @@ jtLab Scratch 3 Helper app
 - communicate with Scratch 3 through WebSocket
 
 branches:
-- Latest release and current development branch: `dev_3.0`
-- Previous release branch: `dev191017`
+- Latest release and current development branch: `main`
 - Current upstream version: 3.18.1 (2020/12/06)
 
 # Build for Windows
