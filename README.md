@@ -64,8 +64,7 @@ tools before running it. FFmpeg's archive and extracted files require
 substantial disk space. The build checks that package executables and assets
 match. The output keeps the executables only in `resources/app/asset`, and their
 licenses and documents in `packages`.
-Before sharing the output, separately check each application's license and
-corresponding-source requirements; Git ignore rules do not prevent sharing.
+Before sharing the output, see [License](#license).
 
 The packaging regression test uses Windows PowerShell from WSL:
 
@@ -178,6 +177,18 @@ compass returns bearing `0` (V2) or an empty value (V1). Writing `1` to
 `magnetometerCalibration` starts calibration on a V2, but hangs a V1; calibrate
 a V1 on the device instead (for example with `input.calibrateCompass()`).
 Calibration is stored on the device and survives power cycles and reflashing.
+
+## License
+
+jtS3H is licensed under the MIT License; see [LICENSE](LICENSE).
+
+The `jtS3H-win32-x64` directory is meant for use on the computer of the person
+who built it. It also contains software under other licenses, including Scratch
+Desktop (AGPL-3.0) and ffplay (GPL v3). Before giving it to others, you must
+meet those licenses' requirements, such as providing the corresponding source
+code, and follow the Scratch trademark policy; the build does not prepare what
+is needed for that. Instead, we recommend that each person builds their own
+copy with [jtScratch](https://github.com/jtLabHIU/jtScratch).
 
 ## How to run
 - `git clone https://github.com/jtLabHIU/s3h.git`
