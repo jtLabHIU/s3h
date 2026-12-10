@@ -31,7 +31,8 @@
     "asar": false,
     "files": [
       "**/*",
-      "!jtS3H-win32-x64{,/**/*}"
+      "!jtS3H-win32-x64{,/**/*}",
+      "!.jts3h-build-*{,/**/*}"
     ],
     "win": {
       "signAndEditExecutable": false
