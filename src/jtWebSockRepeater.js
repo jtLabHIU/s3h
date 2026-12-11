@@ -43,6 +43,9 @@ function isLocalOrigin(origin){
     }
 }
 
+// A single ping can be lost on a crowded Wi-Fi, so try this many times before reporting a failure.
+const ALIVE_PING_TRIES = 3;
+
 // Tello may send a second reply after an error; wait this long (milliseconds) and discard it.
 const ERROR_SETTLE_TIME = 300;
 // On the ground, `land` gets `error` and then `ok` 600 to 720 ms after it was sent. Wait longer only
@@ -875,35 +878,27 @@ class jtWebSockRepeater{
                 }
             }catch(e){}
         }else if(command == 'isAlive'){
+            // Only report the state: closing the connection here could lose control of a flying Tello.
+            // A lost connection is closed by the Wi-Fi and host watchdogs.
             response.result = false;
             response.message = 'disconnected';
             try{
                 await this._wifi.refreshIfaceState();
                 await this._deviceCleanup;
-                if(this._wifi.connectionState.connected && 
-                   this._wifi.connectionState.network.ssid === this._device.ssid &&
-                   this._wifi.connectionState.network.host &&
-                   this._device.socket && this._device.socket.ready &&
-                   this._device.status && this._device.status.ready){
+                let alive = false;
+                for(let i = 0; i < ALIVE_PING_TRIES && !alive && this._isDeviceConnected(); i++){
                     const ping = await new NetUtil().ping(this._device.ip);
+                    alive = Boolean(ping && ping.alive);
+                }
+                if(alive){
                     await this._wifi.refreshIfaceState();
-                    if(ping && ping.alive && this._wifi.connectionState.connected &&
-                        this._wifi.connectionState.network.ssid === this._device.ssid &&
-                        this._wifi.connectionState.network.host &&
-                        this._device.socket && this._device.socket.ready &&
-                        this._device.status && this._device.status.ready){
+                    if(this._isDeviceConnected()){
                         response.result = true;
                         response.message = 'connected';
                     }
                 }
-                if(!response.result){
-                    this._wifi.stop();
-                    await this._closeDeviceConnection();
-                }
             }catch(e){
                 this.log('isAlive failed:', e);
-                this._wifi.stop();
-                await this._closeDeviceConnection();
             }
         }
         return response;
@@ -1131,6 +1126,18 @@ class jtWebSockRepeater{
             }catch(e){ this.log('disconnect from Mesh failed:', e); }
         }
         return response;
+    }
+
+    /**
+     * tell whether the device network is in use and the device sockets are open
+     *  - this does not check that the device replies
+     * @returns {boolean}
+     */
+    _isDeviceConnected(){
+        const state = this._wifi.connectionState;
+        const device = this._device;
+        return Boolean(state.connected && state.network.ssid === device.ssid && state.network.host &&
+            device.socket && device.socket.ready && device.status && device.status.ready);
     }
 
     async _closeDeviceConnection(device = this._device){

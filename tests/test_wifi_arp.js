@@ -397,3 +397,37 @@ test('a disconnection tells whether the device network was lost', async t => {
     }
     assert.deepEqual(lost, [true, false]);
 });
+
+test('only consecutive state query failures or a confirmed loss end a connection', async t => {
+    const {wifi, state} = await connectDevice(t, 'Internet');
+    const query = wifi._queryIfaceState;
+    const fail = async () => ({
+        success: false, msg: 'netsh failed', ssid: null, connection: 'disconnected', power: false
+    });
+    const {host} = wifi.connectionState.network;
+    const lost = [];
+    wifi.event.on('disconnected', () => lost.push(true));
+    for (let i = 0; i < 3; i++) {
+        wifi._queryIfaceState = fail;
+        await wifi.refreshIfaceState();
+        await wifi.refreshIfaceState();
+        wifi._queryIfaceState = query;
+        await wifi.refreshIfaceState();
+    }
+    assert.equal(wifi.connectionState.connected, true);
+    assert.equal(wifi.connectionState.network.host, host);
+    assert.deepEqual(lost, []);
+
+    wifi._queryIfaceState = fail;
+    for (let i = 0; i < 3; i++) await wifi.refreshIfaceState();
+    assert.equal(wifi.connectionState.connected, false);
+    assert.deepEqual(lost, [true]);
+
+    // A loss that the query confirms ends it at once.
+    wifi._queryIfaceState = query;
+    Object.assign(state, {ssid: 'Tello', connection: 'connected'});
+    await wifi.refreshIfaceState();
+    Object.assign(state, {ssid: null, connection: 'disconnected'});
+    await wifi.refreshIfaceState();
+    assert.deepEqual(lost, [true, true]);
+});

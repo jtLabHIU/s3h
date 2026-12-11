@@ -333,7 +333,7 @@ async function createConnectionRepeater(t, {
         './jtNetUtil': class {
             async ping() {
                 if (onPing) onPing();
-                return {alive: reachable};
+                return {alive: typeof reachable === 'function' ? reachable() : reachable};
             }
         },
         dgram: realSockets ? require('node:dgram') : {createSocket: () => {
@@ -427,16 +427,34 @@ test('Wi-Fi loss closes both sockets and subsequent connect creates fresh socket
     assert.deepEqual(repeater._device.status.status, {});
 });
 
-test('isAlive fails and discards sockets when an apparently connected host is unreachable', async t => {
+test('isAlive never closes the connection even if the host does not reply', async t => {
     const {repeater} = await createConnectionRepeater(t, {reachable: false});
+    const {socket, status} = repeater._device;
+    const host = {};
     repeater._wifi.connectionState = {
-        connected: true, network: {ssid: 'Tello', ip: '192.168.10.1', host: {}}
+        connected: true, network: {ssid: 'Tello', ip: '192.168.10.1', host}
     };
-    const result = await repeater.execModuleCommand({command: 'isAlive'});
-    assert.equal(result.result, false);
-    assert.equal(repeater._device.socket, undefined);
-    assert.equal(repeater._device.status, undefined);
-    assert.equal(repeater._wifi.connectionState.network.host, null);
+    assert.equal((await repeater.execModuleCommand({command: 'isAlive'})).result, false);
+    repeater._wifi.refreshIfaceState = async () => { throw new Error('netsh failed'); };
+    assert.equal((await repeater.execModuleCommand({command: 'isAlive'})).result, false);
+    assert.equal(repeater._device.socket, socket);
+    assert.equal(repeater._device.status, status);
+    assert.ok(!socket.closed && !status.closed);
+    assert.equal(repeater._wifi.connectionState.network.host, host);
+});
+
+test('isAlive retries a lost ping', async t => {
+    for (const [lost, expected] of [[2, true], [3, false]]) {
+        await t.test(`${lost} lost`, async t => {
+            let pings = 0;
+            const {repeater} = await createConnectionRepeater(t, {reachable: () => ++pings > lost});
+            repeater._wifi.connectionState = {
+                connected: true, network: {ssid: 'Tello', ip: '192.168.10.1', host: {}}
+            };
+            assert.equal((await repeater.execModuleCommand({command: 'isAlive'})).result, expected);
+            assert.equal(pings, 3);
+        });
+    }
 });
 
 test('UDP bind failure is reported instead of a successful connection', async t => {

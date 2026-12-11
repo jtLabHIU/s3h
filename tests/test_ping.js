@@ -8,7 +8,7 @@ const iconv = require('iconv-lite');
 
 const netUtilPath = require.resolve('../src/jtNetUtil');
 
-function setup(t, output, error = null, syncExec = () => {}) {
+function setup(t, output, error = null, syncExec = () => {}, sleep = async () => {}) {
     const originalSpawn = childProcess.spawn;
     const originalPlatform = os.platform;
     const calls = [];
@@ -31,7 +31,7 @@ function setup(t, output, error = null, syncExec = () => {}) {
 
     const mocks = {
         './jtShell': {syncExec},
-        './jtDevice/jtSleep': {},
+        './jtDevice/jtSleep': sleep,
         './jtDebugConsole': {logger: {log: () => {}}}
     };
     const originalLoad = Module._load;
@@ -141,4 +141,35 @@ test('Japanese Windows timeout and unreachable replies are not alive', async t =
 test('failure to launch ping is reported', async t => {
     const {NetUtil} = setup(t, '', new Error('spawn failed'));
     await assert.rejects(new NetUtil().ping('192.0.2.1'), /error while executing the ping program/);
+});
+
+test('a watched host is given up only after 15 seconds without a reply', async t => {
+    for (const [name, replyAfter, stopAfter, alive, least, most] of [
+        ['no reply', Infinity, Infinity, false, 15000, 16000],
+        ['late reply', 14000, Infinity, true, 14000, 15000],
+        ['stopped', Infinity, 5000, false, 5000, 6000]
+    ]) {
+        await t.test(name, async t => {
+            let elapsed = 0;
+            t.mock.method(Date, 'now', () => elapsed);
+            let dead = null;
+            const {NetUtil} = setup(t, '', null, undefined, async ms => {
+                elapsed += ms + 700;
+                if (elapsed >= stopAfter) util._watchdogTerminater = true;
+            });
+            const util = new NetUtil('192.0.2.1');
+            const probe = t.mock.method(require('ping').promise, 'probe', async () => ({alive: elapsed >= replyAfter}));
+            t.mock.timers.enable({apis: ['setInterval']});
+            util.event.on('dead', () => { dead = true; });
+            util.event.on('born', () => { dead = false; });
+            util.startWatchdog();
+            t.mock.timers.tick(1000);
+            for (let i = 0; i < 1000 && dead === null; i++) await Promise.resolve();
+            util.stopWatchdog();
+            t.mock.timers.tick(1000);
+            assert.equal(dead, !alive);
+            assert.ok(probe.mock.callCount() > 1);
+            assert.ok(elapsed >= least && elapsed <= most, `gave up after ${elapsed} ms`);
+        });
+    }
 });

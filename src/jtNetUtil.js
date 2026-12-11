@@ -58,6 +58,11 @@ arp = require('@network-utils/arp-lookup');
  * @property {string} mac - L2 address where is binded this interface to middle layer (MAC address, BD_ADDR, etc)
  */
 
+// A flying Tello lands by itself 15 seconds after the last command, so do not give it up earlier.
+const DEAD_TIME = 15000;
+// wait between failed pings (milliseconds); some failures return immediately
+const PING_RETRY_INTERVAL = 300;
+
 /**
  * @classdesc network host util
  */
@@ -98,13 +103,19 @@ class jtNetUtil{
      * 
      * @example const result = await host.isAlive();
      * 
-     * @returns {number} retry - retry this times when ping is failed
+     * @param {number} retry - retry this times when ping is failed
+     * @param {number} duration - retry for this time at least (milliseconds)
      * @returns {Promise<boolean>} - returns true if alive
      */
-    async isAlive(retry = 6){
+    async isAlive(retry = 6, duration = 0){
         let result = {alive:false};
         let count = 0;
-        while(count == 0 || (!result.alive && count < retry && !this._watchdogTerminater)){
+        const startedAt = Date.now();
+        while(count == 0 || (!result.alive && !this._watchdogTerminater &&
+            (count < retry || Date.now() - startedAt < duration))){
+            if(count > 0){
+                await sleep(PING_RETRY_INTERVAL);
+            }
             result = await nodePing.promise.probe(
                 this._portal.address, {
                     timeout: 0.5,
@@ -134,7 +145,7 @@ class jtNetUtil{
             watchdog = setInterval( async () => {
                 if(!watchdogIsAlive){
                     watchdogIsAlive = true;
-                    const result = await this.isAlive();
+                    const result = await this.isAlive(6, DEAD_TIME);
                     if(result !== lastResult){
                         if(result){
                             this.event.emit('born');

@@ -35,6 +35,8 @@ const confirmTries = 30;
 const connectTimeout = 20000;
 const quickConnectTimeout = 10000;
 const hostConfirmTimeout = 45000;
+/** consecutive failures of a state query regarded as a disconnection */
+const maxQueryFailures = 3;
 
 /**
  * - Network:
@@ -116,6 +118,12 @@ class jtWiFi{
          * @type {Promise<boolean>|null}
          */
         this._refreshing = null;
+
+        /**
+         * consecutive failures of the state query
+         * @type {number}
+         */
+        this._queryFailures = 0;
 
         /**
          * Access Point information
@@ -428,6 +436,12 @@ class jtWiFi{
         this._refreshing = (async () => {
             let result = false;
             const state = await this._queryIfaceState();
+            // A failed query does not tell whether the network is lost, so keep the connection for a while.
+            this._queryFailures = state.success ? 0 : this._queryFailures + 1;
+            if(this._queryFailures && this._ifaceState.connected && this._queryFailures < maxQueryFailures){
+                logger.log('jtWiFi: state query failed:', state.msg);
+                return false;
+            }
             const previousConnected = this._ifaceState.connected;
             const previousSSID = this._ifaceState.network.ssid;
             const ssidChanged = state.ssid !== this._ifaceState.network.ssid;

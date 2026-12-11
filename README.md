@@ -129,7 +129,13 @@ Each connection attempt refreshes the Wi-Fi state and verifies the target host,
 even when device sockets already exist. SSID changes or disconnection discard
 the previous host, IP, UDP sockets, received status, and stream viewer. The
 `isAlive` request also checks host reachability rather than cached Wi-Fi state
-alone. The network to return to is decided at each connection request: the one
+alone. It pings up to three times and only reports the result; it never closes
+the connection, which could lose control of a flying Tello. jtS3H leaves the
+Tello network when Tello has not replied to a ping for 15 seconds, after which a
+flying Tello lands by itself without commands. A failed Wi-Fi state query counts
+as a disconnection only if it fails three times in a row.
+
+The network to return to is decided at each connection request: the one
 in use then, or none if Wi-Fi is not connected. A request made while still on the
 Tello network, such as a retry, keeps the previous decision. A failed connection
 also returns to that network. Windows may still rejoin a saved network by itself;
