@@ -304,10 +304,10 @@ class jtWebSockRepeater{
             });
         }
 
-        this._wifi.event.on('disconnected', () => {
+        this._wifi.event.on('disconnected', fromDevice => {
             this.log('WiFi disconnected.');
             this._deviceCleanup = this._closeDeviceConnection().then(async success => {
-                if(this._useInfraAP && !this._connecting && !this._watchdogTerminater &&
+                if(fromDevice && this._useInfraAP && !this._connecting && !this._watchdogTerminater &&
                     !this._wifi.connectionState.connected){
                     await this._wifi.connectToInfraAP();
                 }
@@ -1198,13 +1198,29 @@ class jtWebSockRepeater{
         });
     }
 
+    /**
+     * return to the network used before a device, which a failed connection may have dropped
+     */
+    async _returnToInfraAP(){
+        if(this._useInfraAP){
+            await this._wifi.refreshIfaceState();
+            await this._wifi.connectToInfraAP();
+        }
+    }
+
     async connect(response, deviceName = null){
         response.result = false;
         this._connecting = true;
+        const startedAt = Date.now();
+        const elapsed = () => `(+${Date.now() - startedAt} ms)`;
         try{
             let device = this._device;
             this.log('start connect sequence');
             await this._wifi.refreshIfaceState();
+            // Return to another network later only if it is in use now or the device network still is.
+            if(this._wifi.forgetUnusedInfraAP()){
+                this._useInfraAP = false;
+            }
             if(!(await this._deviceCleanup)){
                 response.message = 'previous device connection cleanup failed';
                 return response;
@@ -1229,30 +1245,48 @@ class jtWebSockRepeater{
 
             // Confirm the target even when Windows or UDP sockets look connected.
             if(device.ssid != deviceName){
-                const count = await this._wifi.init(false, device.ssid);
-                if(!count){
-                    await this._closeDeviceConnection();
-                    response.message = 'WiFi down';
-                    return response;
+                // The device used last time can be connected to without a scan.
+                let connectResult = null;
+                let network = await this._wifi.recallDevice(device.ssid);
+                if(network){
+                    if(this._wifi.isConnectedToInfraAP()){
+                        this._useInfraAP = true;
+                    }
+                    this.log('try to WiFi direct connect without a scan:', device.ssid, elapsed());
+                    connectResult = await this._wifi.connect(network, '192.168.10.1');
                 }
-                this.log('WiFi found ' + count + ' APs');
-                if(this._wifi.isConnectedToInfraAP()){
-                    this._useInfraAP = true;
+                // Scan unless the device network was reached; a device that does not reply then is not retried.
+                if(!connectResult || (!connectResult.success &&
+                    this._wifi.connectionState.network.ssid !== device.ssid)){
+                    const tried = Boolean(connectResult);
+                    const count = await this._wifi.init(false, device.ssid);
+                    if(!count){
+                        await this._closeDeviceConnection();
+                        response.message = 'WiFi down';
+                        return response;
+                    }
+                    this.log('WiFi found ' + count + ' APs', elapsed());
+                    if(this._wifi.isConnectedToInfraAP()){
+                        this._useInfraAP = true;
+                    }
+                    this.log('try to WiFi direct connect:', device.ssid);
+                    network = await this._wifi.lookup(device.ssid);
+                    if(!network){
+                        await this._closeDeviceConnection();
+                        await this._returnToInfraAP();
+                        response.message = 'WiFi direct connect: ' + device.ssid + ' not found';
+                        return response;
+                    }
+                    // A device that was just turned off can still be found, so do not wait long again.
+                    connectResult = await this._wifi.connect(network, '192.168.10.1', tried);
                 }
-                this.log('try to WiFi direct connect:', device.ssid);
-                const network = await this._wifi.lookup(device.ssid);
-                if(!network){
-                    await this._closeDeviceConnection();
-                    response.message = 'WiFi direct connect: ' + device.ssid + ' not found';
-                    return response;
-                }
-                const connectResult = await this._wifi.connect(network, '192.168.10.1');
                 if(!(await this._deviceCleanup)){
                     response.message = 'previous device connection cleanup failed';
                     return response;
                 }
                 if(!connectResult.success){
                     await this._closeDeviceConnection();
+                    await this._returnToInfraAP();
                     response.message = 'WiFi direct connect: ' + device.ssid + ' ' + connectResult.msg;
                     return response;
                 }
@@ -1321,6 +1355,7 @@ class jtWebSockRepeater{
             }
             response.result = true;
             response.message = 'ok';
+            this.log('device connection finished', elapsed());
             return response;
         }catch(error){
             this.log('device connection failed:', error);

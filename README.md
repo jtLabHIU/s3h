@@ -129,8 +129,15 @@ Each connection attempt refreshes the Wi-Fi state and verifies the target host,
 even when device sockets already exist. SSID changes or disconnection discard
 the previous host, IP, UDP sockets, received status, and stream viewer. The
 `isAlive` request also checks host reachability rather than cached Wi-Fi state
-alone. The infrastructure AP is the one used just before connecting to Tello;
-retrying or switching to another Tello does not overwrite it.
+alone. The network to return to is decided at each connection request: the one
+in use then, or none if Wi-Fi is not connected. A request made while still on the
+Tello network, such as a retry, keeps the previous decision. A failed connection
+also returns to that network. Windows may still rejoin a saved network by itself;
+turn off its "Connect automatically" to stay off it.
+
+The first connection after jtS3H starts, and one to a different Tello, scans for
+the network. Connecting again to the same Tello skips the scan, which takes
+seconds, and scans only if it fails.
 
 On Windows, DNS deregistration of the previous network can delay Tello IPv4
 readiness. In local comparison tests, disabling "Register this connection's

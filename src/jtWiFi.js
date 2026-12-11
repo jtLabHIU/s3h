@@ -29,8 +29,11 @@ const wifiManager = '\\asset\\WiFiManager.exe';
 const unsupportedMsg = 'Wi-Fi operations are supported on Windows only';
 
 /** confirmation polling for connect/disconnect: interval & tries */
-const confirmInterval = 500;
-const confirmTries = 20;
+const confirmInterval = 200;
+const confirmTries = 30;
+/** connection timeouts; the quick one is for a device that may have been turned off */
+const connectTimeout = 20000;
+const quickConnectTimeout = 10000;
 const hostConfirmTimeout = 45000;
 
 /**
@@ -164,6 +167,12 @@ class jtWiFi{
          */
         this._deviceSSID = null;
 
+        /**
+         * the device connected to last time
+         * @type {Network|null}
+         */
+        this._lastDevice = null;
+
         this.event = new EventEmitter;
     }
 
@@ -210,10 +219,18 @@ class jtWiFi{
             return 0;
         }
 
-        const result = await this.scan();
+        const [result, state] = await Promise.all([this.scan(), this._queryIfaceState()]);
+        await this._rememberInfraAP(state, targetSSID);
 
-        const state = await this._queryIfaceState();
-        // remember the latest network used before a device to return to it
+        return result;
+    }
+
+    /**
+     * remember the latest network used before a device to return to it
+     * @param {object} state - result of _queryIfaceState()
+     * @param {string|null} targetSSID - direct device network, not an infrastructure AP
+     */
+    async _rememberInfraAP(state, targetSSID){
         if(state.success && state.connection === 'connected' &&
             state.ssid !== targetSSID && state.ssid !== this._deviceSSID &&
             (!this._infraAP || this._infraAP.ssid !== state.ssid)){
@@ -224,8 +241,39 @@ class jtWiFi{
                 ip: null
             };
         }
+    }
 
-        return result;
+    /**
+     * forget the network to return to if the interface is not connected to any network
+     *  - a connection in progress or the device network keeps it
+     *  - call this after refreshIfaceState()
+     * @returns {boolean} - true if there is no network to return to
+     */
+    forgetUnusedInfraAP(){
+        if(this.connectionState.success && this.connectionState.connection === 'disconnected'){
+            this._infraAP = null;
+        }
+        return !this._infraAP;
+    }
+
+    /**
+     * get the device connected to last time, to connect to it again without a scan that takes seconds
+     *  - another device needs a scan, and so does the next connection to the last one
+     *  - call this after refreshIfaceState()
+     * @param {string} ssid - SSID of the device to connect to
+     * @returns {Promise<Network|null>} - null if a scan is needed
+     */
+    async recallDevice(ssid){
+        if(!this._lastDevice || this._lastDevice.ssid !== ssid){
+            this._lastDevice = null;
+            return null;
+        }
+        await this._rememberInfraAP({
+            success: this.connectionState.success,
+            connection: this.connectionState.connection,
+            ssid: this.connectionState.network.ssid
+        }, ssid);
+        return {...this._lastDevice};
     }
 
     /**
@@ -381,6 +429,7 @@ class jtWiFi{
             let result = false;
             const state = await this._queryIfaceState();
             const previousConnected = this._ifaceState.connected;
+            const previousSSID = this._ifaceState.network.ssid;
             const ssidChanged = state.ssid !== this._ifaceState.network.ssid;
             const connected = state.success && state.connection === 'connected';
             if(
@@ -403,7 +452,9 @@ class jtWiFi{
                 this._ifaceState.connected = connected;
 
                 if(previousConnected && (ssidChanged || !connected)){
-                    this.event.emit('disconnected');
+                    // tell whether the lost network is the device which this module connected to
+                    this.event.emit('disconnected',
+                        Boolean(previousSSID) && previousSSID === this._deviceSSID);
                 }
                 if(connected && (ssidChanged || !previousConnected)){
                     this.event.emit('connected');
@@ -544,14 +595,16 @@ class jtWiFi{
     /**
      * request connection by netsh and wait until the state is confirmed
      * @param {Network} network - AP which try to connect
+     * @param {boolean} quick - give up early
      * @returns {object} - {success, msg}
      */
-    async _connectByNetsh(network){
+    async _connectByNetsh(network, quick = false){
         const result = {success: false, msg: ''};
+        const direct = Boolean(this._lastDevice) && this._lastDevice.ssid === network.ssid;
 
         // prepare a profile unless the SSID is already saved,
         // existing profiles are left untouched
-        if(!(await this._hasProfile(network.ssid))){
+        if(!direct && !(await this._hasProfile(network.ssid))){
             const fileName = 'jtWiFi_profile.xml';
             shell.writeFileSync(fileName, this._buildProfileXml(network));
             const profilePath = shell.temp() + '\\' + fileName;
@@ -576,7 +629,8 @@ class jtWiFi{
         }
 
         // the request returns immediately, confirm by polling the state
-        for(let i = 0; i < confirmTries; i++){
+        const deadline = Date.now() + (quick || direct ? quickConnectTimeout : connectTimeout);
+        while(Date.now() < deadline){
             const state = await this._queryIfaceState();
             if(state.connection === 'connected' && state.ssid === network.ssid){
                 result.success = true;
@@ -593,9 +647,10 @@ class jtWiFi{
      * connect to AP and awake network watchdog
      * @param {Network} network - AP's SSID which try to connect, default:_infraAP
      * @param {string} target - The IP address which host is watch from watchdog
+     * @param {boolean} quick - give up the Wi-Fi connection early
      * @returns {object} - {success, msg}
      */
-    async connect(network = this._infraAP, target = null){
+    async connect(network = this._infraAP, target = null, quick = false){
         if(!shell.isWin32()){
             this._notSupported();
             return {success: false, msg: unsupportedMsg};
@@ -604,6 +659,7 @@ class jtWiFi{
             logger.log('jtWiFi:connect: no target network specified');
             return {success: false, msg: 'no target network specified'};
         }
+        const startedAt = Date.now();
         try{
             await this.refreshIfaceState();
             this.stop();
@@ -612,9 +668,11 @@ class jtWiFi{
             }
             if(!this.connectionState.connected || this.connectionState.network.ssid !== network.ssid){
                 this._deviceSSID = network.ssid;
-                const result = await this._connectByNetsh(network);
-                logger.log('jtWifi:connect:result', result);
+                const result = await this._connectByNetsh(network, quick);
+                logger.log('jtWifi:connect:result', result, `(+${Date.now() - startedAt} ms)`);
                 if(!result.success){
+                    // Scan and prepare the profile again next time.
+                    this._lastDevice = null;
                     return result;
                 }
             }
@@ -625,19 +683,20 @@ class jtWiFi{
             const probe = new NetUtil();
             const deadline = Date.now() + hostConfirmTimeout;
             while(Date.now() < deadline){
-                await this.refreshIfaceState();
+                // Check the Wi-Fi state during the ping, so that a retry does not take longer.
+                const [{entry, ip, alive}] = await Promise.all([
+                    this._probeDevice(probe, mac, target),
+                    this.refreshIfaceState()
+                ]);
                 if(!this.connectionState.connected || this.connectionState.network.ssid !== network.ssid){
                     return {success: false, msg: 'target Wi-Fi disconnected during host confirmation'};
                 }
-                const table = await arp.getTable();
-                const entry = table.findLast(item => item.mac === mac);
-                const ip = entry ? entry.ip : target;
-                const pingResult = await probe.ping(ip);
-                await this.refreshIfaceState();
-                if(!this.connectionState.connected || this.connectionState.network.ssid !== network.ssid){
-                    return {success: false, msg: 'target Wi-Fi disconnected during host confirmation'};
-                }
-                if(pingResult && pingResult.alive){
+                if(alive){
+                    await this.refreshIfaceState();
+                    if(!this.connectionState.connected || this.connectionState.network.ssid !== network.ssid){
+                        return {success: false, msg: 'target Wi-Fi disconnected during host confirmation'};
+                    }
+                    this._lastDevice = {...network};
                     const host = new NetUtil(ip);
                     this._ifaceState.network = {...network, ip, host};
                     host.event.on('dead', () => {
@@ -649,7 +708,7 @@ class jtWiFi{
                     this._watchdog = setInterval(() => {
                         this.refreshIfaceState().catch(error => logger.log('jtWiFi:refresh error:', error));
                     }, 1000);
-                    logger.log('jtWiFi:startWatchdog: success');
+                    logger.log('jtWiFi:startWatchdog: success', `(+${Date.now() - startedAt} ms)`);
                     return {
                         success: true,
                         msg: entry ? 'connected' : 'connect successfully but arp lookup failed'
@@ -667,6 +726,21 @@ class jtWiFi{
             this.stop();
             return {success: false, msg: 'WiFi connection or host lookup failed'};
         }
+    }
+
+    /**
+     * look for a device by its MAC address and ping it
+     * @param {NetUtil} probe
+     * @param {string} mac - MAC address in lower case
+     * @param {string} target - IP address to use when the MAC address is not in the ARP table
+     * @returns {Promise<object>} - {entry, ip, alive}
+     */
+    async _probeDevice(probe, mac, target){
+        const table = await arp.getTable();
+        const entry = table.findLast(item => item.mac === mac);
+        const ip = entry ? entry.ip : target;
+        const result = await probe.ping(ip);
+        return {entry, ip, alive: Boolean(result && result.alive)};
     }
 
     /**

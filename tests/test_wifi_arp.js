@@ -321,3 +321,79 @@ test('SSIDs never reach a command shell', async t => {
     assert.ok(shellCommands.length > 0);
     assert.ok(shellCommands.every(command => !command.includes('calc')));
 });
+
+test('only the device connected to last time is recalled', async t => {
+    const {wifi, state} = await connectDevice(t, 'Internet');
+    assert.deepEqual(await wifi.recallDevice('Tello'), tello);
+
+    // The network used before the device is still remembered without a scan.
+    Object.assign(state, {ssid: 'Other', connection: 'connected'});
+    await wifi.refreshIfaceState();
+    assert.deepEqual(await wifi.recallDevice('Tello'), tello);
+    assert.equal(wifi._infraAP.ssid, 'Other');
+
+    // Another device needs a scan, and so does the next connection to this one.
+    assert.equal(await wifi.recallDevice('Tello2'), null);
+    assert.equal(await wifi.recallDevice('Tello'), null);
+});
+
+test('a failed connection forgets the last device', async t => {
+    const {wifi, state} = await connectDevice(t, 'Internet');
+    Object.assign(state, {ssid: 'Internet', connection: 'connected'});
+    wifi._connectByNetsh = async () => ({success: false, msg: 'failed'});
+    assert.equal((await wifi.connect(tello, '192.168.10.1')).success, false);
+    assert.equal(await wifi.recallDevice('Tello'), null);
+});
+
+test('a connection without a scan skips the profile check and gives up early', async t => {
+    const fixture = setup(t);
+    const {wifi, commands, elapsed} = fixture;
+    const connectByNetsh = Object.getPrototypeOf(wifi)._connectByNetsh;
+    wifi._queryIfaceState = async () => ({
+        success: true, msg: 'success', ssid: 'Internet', connection: 'connected', power: true
+    });
+    wifi._hasProfile = async () => { commands.push('profiles'); return true; };
+    await connectByNetsh.call(wifi, tello);
+    const scanned = elapsed();
+    assert.equal(commands[0], 'profiles');
+    commands.length = 0;
+    wifi._lastDevice = tello;
+    assert.equal((await connectByNetsh.call(wifi, tello)).success, false);
+    assert.ok(elapsed() - scanned < scanned);
+    assert.deepEqual(commands, ['netsh wlan connect name=Tello ssid=Tello']);
+
+    // The retry after a scan gives up early as well, but checks the profile.
+    wifi._lastDevice = null;
+    const direct = elapsed();
+    assert.equal((await connectByNetsh.call(wifi, tello, true)).success, false);
+    assert.ok(elapsed() - direct < scanned);
+    assert.equal(commands[1], 'profiles');
+});
+
+test('the network to return to is decided at each connection', async t => {
+    const {wifi, commands, state} = await connectDevice(t, 'Internet');
+    // Connecting again from the device network keeps it.
+    await wifi.refreshIfaceState();
+    assert.equal(wifi.forgetUnusedInfraAP(), false);
+    assert.equal(wifi._infraAP.ssid, 'Internet');
+
+    // Connecting again without any network forgets it.
+    Object.assign(state, {ssid: null, connection: 'disconnected'});
+    await wifi.refreshIfaceState();
+    assert.equal(wifi.forgetUnusedInfraAP(), true);
+    assert.equal((await wifi.connect(tello, '192.168.10.1')).success, true);
+    commands.length = 0;
+    assert.equal(await wifi.leaveDevice(), true);
+    assert.deepEqual(changes(commands), ['netsh wlan disconnect']);
+});
+
+test('a disconnection tells whether the device network was lost', async t => {
+    const {wifi, state} = await connectDevice(t, 'Internet');
+    const lost = [];
+    wifi.event.on('disconnected', fromDevice => lost.push(fromDevice));
+    for (const ssid of ['Internet', null]) {
+        Object.assign(state, {ssid, connection: ssid ? 'connected' : 'disconnected'});
+        await wifi.refreshIfaceState();
+    }
+    assert.deepEqual(lost, [true, false]);
+});

@@ -294,20 +294,32 @@ test('the sequencer skips queued requests from a disconnected client and continu
     assert.deepEqual(executed, ['1', '3']);
 });
 
-async function createConnectionRepeater(t, {reachable = true, bindError = false, realSockets = false, onPing = null} = {}) {
+async function createConnectionRepeater(t, {
+    reachable = true, bindError = false, realSockets = false, onPing = null, known = false, results = [], visible = true
+} = {}) {
     const sockets = [];
     let connectCalls = 0;
+    const wifiCalls = [];
     class WiFi {
         constructor() {
             this.event = new EventEmitter();
             this.connectionState = {connected: true, network: {ssid: 'Internet', ip: null, host: null}};
         }
         async refreshIfaceState() {}
-        isConnectedToInfraAP() { return false; }
-        async init() { return 1; }
-        async lookup(ssid) { return {ssid, mac: '60:60:1f:d2:d5:55'}; }
-        async connect(network) {
+        isConnectedToInfraAP() { return known; }
+        async connectToInfraAP() { wifiCalls.push('infra'); }
+        forgetUnusedInfraAP() { return !known; }
+        async recallDevice(ssid) { return known ? {ssid, mac: '60:60:1f:d2:d5:55'} : null; }
+        async init() { wifiCalls.push('scan'); return 1; }
+        async lookup(ssid) { return visible ? {ssid, mac: '60:60:1f:d2:d5:55'} : false; }
+        async connect(network, target, quick) {
             connectCalls++;
+            wifiCalls.push(quick ? 'quick connect' : 'connect');
+            const result = results.shift();
+            if (result) {
+                this.connectionState.network.ssid = result;
+                return {success: false, msg: 'failed'};
+            }
             if (!reachable) return {success: false, msg: 'host unavailable'};
             this.connectionState = {
                 connected: true, network: {...network, ip: '192.168.10.1', host: {}}
@@ -347,8 +359,46 @@ async function createConnectionRepeater(t, {reachable = true, bindError = false,
         socket: {ready: true, close(callback) { this.closed = true; if (callback) callback(); }},
         status: {ready: true, close(callback) { this.closed = true; if (callback) callback(); }}
     };
-    return {...fixture, sockets, getConnectCalls: () => connectCalls};
+    return {...fixture, sockets, getConnectCalls: () => connectCalls, wifiCalls};
 }
+
+test('the last device is connected to without a scan, which is the fallback', async t => {
+    for (const [name, options, success, expected] of [
+        ['new', {}, true, ['scan', 'connect']],
+        ['known', {known: true}, true, ['connect']],
+        ['known but not joined', {known: true, results: ['Internet']}, true, ['connect', 'scan', 'quick connect']],
+        ['known but turned off', {known: true, results: ['Internet'], visible: false}, false,
+            ['connect', 'scan', 'infra']],
+        ['known but just turned off', {known: true, results: ['Internet', 'Internet']}, false,
+            ['connect', 'scan', 'quick connect', 'infra']],
+        ['known and joined without a reply', {known: true, results: ['Tello']}, false, ['connect', 'infra']]
+    ]) {
+        await t.test(name, async t => {
+            const {repeater, wifiCalls} = await createConnectionRepeater(t, options);
+            assert.equal((await repeater.connect({result: false}, 'test')).result, success);
+            assert.deepEqual(wifiCalls, expected);
+        });
+    }
+});
+
+test('only losing the device network returns to the network used before it', async t => {
+    for (const [name, fromDevice, known, expected] of [
+        ['device', true, true, ['infra']],
+        ['other network', false, true, []],
+        ['device without a network before it', true, false, []]
+    ]) {
+        await t.test(name, async t => {
+            const {repeater, wifiCalls} = await createConnectionRepeater(t, {known});
+            repeater._useInfraAP = true;
+            assert.equal((await repeater.connect({result: false}, 'test')).result, true);
+            wifiCalls.length = 0;
+            repeater._wifi.connectionState = {connected: false, network: {ssid: null, host: null, ip: null}};
+            repeater._wifi.event.emit('disconnected', fromDevice);
+            await repeater._deviceCleanup;
+            assert.deepEqual(wifiCalls, expected);
+        });
+    }
+});
 
 test('a different SSID and old sockets cannot make connect return success', async t => {
     const {repeater, getConnectCalls} = await createConnectionRepeater(t, {reachable: false});
