@@ -830,6 +830,115 @@ test('replies that cannot belong to the command are skipped', async t => {
     assert.equal((await repeater.sendCommand({command: 'command'})).replied, false);
 });
 
+test('the wait for a reply depends on the command and ends when the device is disconnected', async t => {
+    const {repeater} = await createRepeater(t);
+    const socket = attachTello(repeater, {});
+    const waits = [];
+    const popResponse = repeater.popResponse;
+    repeater.popResponse = async (sock, timeout) => { waits.push(timeout); return false; };
+    for (const command of ['forward 500', 'land', 'command', 'speed 50', 'battery?']) {
+        assert.equal((await repeater.sendCommand({command})).result, false);
+    }
+    assert.deepEqual(waits, [30000, 30000, 10000, 10000, 3000]);
+
+    repeater.popResponse = popResponse;
+    const started = Date.now();
+    assert.equal(await repeater.popResponse(socket, 200), false);
+    assert.ok(Date.now() - started >= 200 && Date.now() - started < 1000);
+    setTimeout(() => { socket.ready = false; }, 50);
+    assert.equal((await repeater.sendCommand({command: 'forward 500'})).message, 'device is disconnected');
+    assert.ok(Date.now() - started < 2000);
+});
+
+test('Tello commands never wait for another one except land', async t => {
+    const {repeater, connect} = await createRepeater(t, {}, {runSequencer: true});
+    const socket = attachTello(repeater, {});
+    socket.ready = true;
+    const client = await connect();
+    const replies = {};
+    client.on('message', message => {
+        const {commID, ...reply} = JSON.parse(message);
+        replies[commID] = reply;
+    });
+    const busy = {result: false, replied: false, message: '実行中のため受け付けられません'};
+    const ok = {result: true, replied: true, message: 'ok'};
+
+    client.send('1:tello:sync:forward 100');
+    await waitFor(() => socket.sent.length === 1);
+    client.send('2:tello:sync:takeoff');
+    client.send('3:tello:sync:battery?');
+    client.send('4:tello:sync:land');
+    client.send('5:tello:sync:land');
+    client.send('6:tello:sync:up 50');
+    await waitFor(() => replies[2] && replies[3] && replies[5] && replies[6]);
+    for (const id of [2, 3, 5, 6]) assert.deepEqual(replies[id], busy);
+    assert.deepEqual(socket.sent, ['forward 100']);
+
+    // land waits for the motion.
+    socket.responseQue.push('ok');
+    await waitFor(() => socket.sent.length === 2);
+    assert.deepEqual(replies[1], ok);
+    socket.responseQue.push('ok');
+    await waitFor(() => replies[4]);
+    assert.deepEqual(replies[4], ok);
+    assert.deepEqual(socket.sent, ['forward 100', 'land']);
+
+    // A command sent as soon as the last one finished is accepted.
+    const next = new Promise(resolve => {
+        client.on('message', message => {
+            if (JSON.parse(message).commID === 7) {
+                client.send('8:tello:sync:down 50');
+                resolve();
+            }
+        });
+    });
+    client.send('7:tello:sync:up 50');
+    await waitFor(() => socket.sent.length === 3);
+    socket.responseQue.push('ok');
+    await next;
+    await waitFor(() => socket.sent.length === 4);
+    socket.responseQue.push('ok');
+    await waitFor(() => replies[8]);
+
+    // A motion waits for a query, but only one does.
+    client.send('9:tello:sync:battery?');
+    await waitFor(() => socket.sent.length === 5);
+    client.send('10:tello:sync:up 50');
+    client.send('11:tello:sync:down 50');
+    await waitFor(() => replies[11]);
+    assert.deepEqual(replies[11], busy);
+    socket.responseQue.push('87');
+    await waitFor(() => socket.sent.length === 6);
+    assert.equal(socket.sent.at(-1), 'up 50');
+    socket.responseQue.push('ok');
+    await waitFor(() => replies[10]);
+    assert.deepEqual(replies[10], ok);
+});
+
+test('variables, Tello states and an emergency stop do not wait for a Tello command', async t => {
+    const {repeater, connect} = await createRepeater(t, {}, {runSequencer: true});
+    const socket = attachTello(repeater, {});
+    repeater._device.status = {status: {h: 80}, ready: true};
+    const written = [];
+    repeater._mesh.connected = true;
+    repeater._mesh.sock = {write: buffer => { written.push(buffer.toString('utf8', 4)); return true; }};
+    const client = await connect();
+    const replies = {};
+    client.on('message', message => { replies[JSON.parse(message).commID] = JSON.parse(message); });
+    client.send('1:tello:sync:forward 100');
+    await waitFor(() => socket.sent.length === 1);
+    for (let id = 2; id < 12; id++) client.send(`${id}:mesh:sync:sensor-update "x" "${id}"`);
+    client.send('12:tello:status:h');
+    client.send('13:tello:async:emergency');
+    await waitFor(() => replies[11] && replies[12] && replies[13]);
+    assert.deepEqual(written, Array.from({length: 10}, (_, i) => `sensor-update "x" "${i + 2}"`));
+    assert.equal(replies[12].message, 80);
+    assert.deepEqual(socket.sent, ['forward 100', 'emergency']);
+    assert.equal(replies[1], undefined);
+    socket.responseQue.push('ok');
+    await waitFor(() => replies[1]);
+});
+
 test('reset discards the replies left over', async t => {
     const {repeater} = await createRepeater(t);
     const socket = attachTello(repeater, {});
@@ -857,7 +966,7 @@ test('only one sequencer runs after a command restarts it', async t => {
         client.send('1:module:sync:restart');
         await delay(900);
     }
-    for (let id = 2; id < 6; id++) client.send(`${id}:tello:sync:up 50`);
+    for (let id = 2; id < 6; id++) client.send(`${id}:module:sync:work`);
     await waitFor(() => replies === 4);
     assert.equal(most, 1);
 });

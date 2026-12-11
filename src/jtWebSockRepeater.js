@@ -61,6 +61,27 @@ function isQuery(command){
     return command.trim().endsWith('?');
 }
 
+// How long to wait for a reply (milliseconds). A motion replies after it is finished, so leave
+// time for the longest one (500 cm) at 20 cm/s; Scratch must wait longer than this.
+const MOTION_TIMEOUT = 30000;
+const SETTING_TIMEOUT = 10000;
+const QUERY_TIMEOUT = 3000;
+
+/**
+ * get how long to wait for the reply to a Tello command
+ * @param {string} command - Tello command
+ * @returns {number} - milliseconds
+ */
+function replyTimeout(command){
+    if(isQuery(command)){
+        return QUERY_TIMEOUT;
+    }
+    if(/^(command|streamon|streamoff|speed|mon|moff|mdirection|wifi|ap)\b/.test(command)){
+        return SETTING_TIMEOUT;
+    }
+    return MOTION_TIMEOUT;
+}
+
 /**
  * tell whether a reply cannot belong to the command
  *  - Tello replies do not name their command, so a reply left over from another command can arrive
@@ -281,6 +302,10 @@ class jtWebSockRepeater{
          *  @type {number} _sequencerID */
         this._sequencerID = 0;
 
+        /** request which the sequencer is executing
+         *  @type {?WSRPacket} _executing */
+        this._executing = null;
+
         this._mesh = {};
         this._mesh.sock = null;
         this._mesh.input = [];
@@ -397,16 +422,22 @@ class jtWebSockRepeater{
                         'message': 'not execute yet',
                         'sock': sock
                     };
-                    // micro:bit commands bypass the sequencer so that slow Bluetooth
-                    // operations never delay Tello commands.
-                    if(request.type != 'async' && request.type != 'broadcast' && request.target != 'microbit'){
+                    if(this._isBusyFor(request)){
+                        this._rejectBusy(request);
+                    // micro:bit commands bypass the sequencer so that slow Bluetooth operations
+                    // never delay Tello commands. Mesh messages, sent whenever a variable changes,
+                    // and Tello states received already bypass it as well.
+                    }else if(request.type != 'async' && request.type != 'broadcast' && request.type != 'status' &&
+                        request.target != 'microbit' && request.target != 'mesh'){
                         this.log('commSock accept a sequential command:', request.target, request.type, request.command);
                         this._requestQue.push(request);
                     }else{
                         if(!this.isPollingRequest(request)){
                             this.log('commSock accept an immediate command:', request.target, request.type, request.command);
                         }
-                        this.handleCommands(request);
+                        this.handleCommands(request).catch(error => {
+                            this.log('immediate command failed:', request.command, error);
+                        });
                     }
                 });
                 sock.on('close', () => {
@@ -487,6 +518,52 @@ class jtWebSockRepeater{
     }
 
     /**
+     * tell whether a Tello command must be rejected because another request is not finished
+     *  - a command never waits for another one, so that Tello does not move unexpectedly later
+     *  - the exceptions are `land`, which is always safe, and waiting for a short check of the state
+     * @param {WSRPacket} request
+     * @returns {boolean}
+     */
+    _isBusyFor(request){
+        if(request.target !== 'tello' || request.type !== 'sync'){
+            return false;
+        }
+        const pending = [this._executing, ...this._requestQue].filter(Boolean);
+        if(request.command === 'land'){
+            return pending.some(item => item.target === 'tello' && item.command === 'land');
+        }
+        if(isQuery(request.command)){
+            return pending.length > 0;
+        }
+        return pending.some(item => !(item.target === 'tello' && isQuery(item.command)) &&
+            !(item.target === 'module' && item.command === 'isAlive'));
+    }
+
+    /**
+     * reject a Tello command because another request is not finished
+     * @param {WSRPacket} request
+     */
+    _rejectBusy(request){
+        // A monitor on the stage repeats a query many times a second.
+        if(!isQuery(request.command)){
+            this.log('request rejected, another one is not finished:', request.command);
+        }
+        this.sendResponse({
+            ...request, result: false, replied: false, message: '実行中のため受け付けられません'
+        });
+    }
+
+    /**
+     * mark a request as finished
+     * @param {WSRPacket} request
+     */
+    _finishExecuting(request){
+        if(this._executing === request){
+            this._executing = null;
+        }
+    }
+
+    /**
      * reject all requests in requestQue
      */
     async rejectRequests(){
@@ -561,6 +638,8 @@ class jtWebSockRepeater{
         } else {
             response = await this.execModuleCommand(request);
         }
+        // The client may send the next command as soon as it receives the response.
+        this._finishExecuting(request);
         const sender = await this.sendResponse(response);
         if(!quiet){
             this.log('request finish:', sender);
@@ -568,12 +647,12 @@ class jtWebSockRepeater{
     }
 
     /**
-     * tell whether a request is a repeated micro:bit request (latest notification, status or read)
+     * tell whether a request is repeated: Tello states or micro:bit notifications, status and reads
      * @param {WSRPacket} request
      * @returns {boolean}
      */
     isPollingRequest(request){
-        return request.target == 'microbit' &&
+        return request.type == 'status' || request.target == 'microbit' &&
             (request.command == 'status' || request.command.startsWith('notified ') ||
                 request.command.startsWith('read '));
     }
@@ -590,7 +669,12 @@ class jtWebSockRepeater{
             const request = this.request;
             if(request){
                 if(request.sock.readyState === ws.OPEN){
-                    await this.handleCommands(request);
+                    this._executing = request;
+                    try{
+                        await this.handleCommands(request);
+                    }finally{
+                        this._finishExecuting(request);
+                    }
                 }else{
                     this.log('request discarded: requesting client disconnected:', request.commID);
                 }
@@ -722,7 +806,8 @@ class jtWebSockRepeater{
             );
             response.message = await this._receiveReply(req.command, socket);
             if(response.message === false){
-                response.message = 'recv from device: response timeout'
+                response.message = socket.ready === false ?
+                    'device is disconnected' : 'recv from device: response timeout';
             }else{
                 response.replied = true;
                 this.log('recv from device:', response.message);
@@ -767,10 +852,11 @@ class jtWebSockRepeater{
      * @returns {Promise<string|boolean>} - reply, or false on timeout
      */
     async _receiveReply(command, socket){
-        let message = await this.popResponse(socket);
+        const deadline = Date.now() + replyTimeout(command);
+        let message = await this.popResponse(socket, deadline - Date.now());
         while(message !== false && isUnrelatedReply(command, message)){
             this.log('discard an unrelated device reply:', message);
-            message = await this.popResponse(socket);
+            message = await this.popResponse(socket, deadline - Date.now());
         }
         return message;
     }
@@ -814,11 +900,9 @@ class jtWebSockRepeater{
         }
         const param = Buffer.from(req.command);
         if(device.status.status[param] !== undefined){
-            this.log('status requested: ' + param + ' = ' + device.status.status[param]);
             response.result = true;
             response.message = device.status.status[param];
         }else{
-            this.log('status ' + param + ': not found');
             response.result = false;
             response.message = 'not available';
         }
@@ -1379,27 +1463,29 @@ class jtWebSockRepeater{
         return sock.responseQue.length;
     }
 
+    /**
+     * take the next device reply
+     * @param {object} sock - device command socket
+     * @param {number} timeout - milliseconds
+     * @returns {Promise<string|boolean>} - reply, or false on timeout or when the socket is closed
+     */
     popResponse(sock, timeout = 10000){
-        let result = null;
-        let responseWatchdog = null;
-        const interval = 5;
-        let timer = timeout/interval;
+        // Measure the real time, because the timer interval depends on the PC.
+        const deadline = Date.now() + timeout;
         return new Promise(resolve => {
-            responseWatchdog = setInterval( () => {
-                if(sock.responseQue.length>0){
-                    result = sock.responseQue.shift();
-                    resolve(result);
-                }
-                if(this._watchdogTerminater || timer-- < 0 || !this._commServ.connected){
+            const watchdog = setInterval(() => {
+                if(sock.responseQue.length > 0){
+                    clearInterval(watchdog);
+                    resolve(sock.responseQue.shift());
+                }else if(this._watchdogTerminater || Date.now() >= deadline ||
+                    !this._commServ.connected || sock.ready === false){
+                    clearInterval(watchdog);
                     resolve(false);
                 }
-            }, interval);
-        }).then((result) => {
-            clearInterval(responseWatchdog);
-            return result;
+            }, 5);
         });
     }
-    
+
     log(msg, ...msgs){
         logger.log(msg, ...msgs);
     }

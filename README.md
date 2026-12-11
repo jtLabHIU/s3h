@@ -98,6 +98,13 @@ which is true whenever Tello replied, even with an error. Tello replies do not
 name their command, and Tello can send more replies than expected (for example
 `error` and then `ok` to `land` on the ground), so leftover replies are
 discarded before each command, after an error, and on `reset`.
+Tello commands run one at a time and never wait for another one, so that Tello
+does not move unexpectedly later: a command sent before the last one is finished
+fails at once. The exceptions are `land`, which runs after the current command,
+and a command sent during a query or a connection check, which are short. The
+wait for a reply is 30 seconds for motions, 10 for settings, and 3 for queries;
+clients must wait longer. Received Tello states, Mesh messages (sent on every
+variable change) and `async` commands are handled immediately.
 Tello replies `ok` to `land` before its propellers stop, so a `takeoff` sent
 right after it can tip Tello over. Wait until they stop (for example, 5 seconds).
 After Tello acknowledges `streamon`, the repeater starts `asset/ffplay.exe`.
