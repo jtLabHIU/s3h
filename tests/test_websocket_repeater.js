@@ -668,3 +668,147 @@ test('micro:bit commands fail clearly without a Bluetooth host', async t => {
     assert.equal(response.result, false);
     assert.match(response.message, /not available/);
 });
+
+/**
+ * Attach a fake Tello that answers each command with the given replies.
+ * - `now` arrives at once; `later` arrives 720 ms later, as a real Tello did after a failed `land`
+ */
+function attachTello(repeater, behavior) {
+    const socket = {responseQue: [], sent: []};
+    socket.send = async message => {
+        const command = message.toString();
+        socket.sent.push(command);
+        const {now = [], later = []} = behavior[command] || {};
+        socket.responseQue.push(...now);
+        if (later.length) setTimeout(() => socket.responseQue.push(...later), 720);
+    };
+    repeater._device = {ip: '192.168.10.1', port: {udp: 8889}, socket};
+    repeater._commServ.connected = true;
+    return socket;
+}
+
+test('a Tello error is a failure that was replied to', async t => {
+    const {repeater} = await createRepeater(t);
+    attachTello(repeater, {
+        'up 50': {now: ['error Motor stop']},
+        'go 999 0 0 50': {now: ['out of range']},
+        'fly': {now: ['unknown command: fly']},
+        'takeoff': {now: ['ok']},
+        'ap a b': {now: ['OK,drone will reboot in 3s']},
+        'battery?': {now: ['87\r\n']},
+        'sn?': {now: ['error']}
+    });
+    const run = async command => {
+        const {result, replied, message} = await repeater.sendCommand({command});
+        return [result, replied, message];
+    };
+    assert.deepEqual(await run('up 50'), [false, true, 'error Motor stop']);
+    assert.deepEqual(await run('go 999 0 0 50'), [false, true, 'out of range']);
+    assert.deepEqual(await run('fly'), [false, true, 'unknown command: fly']);
+    assert.deepEqual(await run('takeoff'), [true, true, 'ok']);
+    assert.deepEqual(await run('ap a b'), [true, true, 'OK,drone will reboot in 3s']);
+    assert.deepEqual(await run('battery?'), [true, true, '87\r\n']);
+    assert.deepEqual(await run('sn?'), [false, true, 'error']);
+    repeater.popResponse = async () => false;
+    assert.deepEqual(await run('takeoff'), [false, false, 'recv from device: response timeout']);
+});
+
+test('the client learns whether Tello replied, only for Tello commands', async t => {
+    const {repeater} = await createRepeater(t);
+    attachTello(repeater, {land: {now: ['error']}});
+    const reply = await repeater.sendResponse(await repeater.sendCommand({commID: '7', command: 'land'}));
+    assert.deepEqual(JSON.parse(reply), {commID: 7, result: false, message: 'error', replied: true});
+    const other = await repeater.sendResponse({commID: '8', result: true, message: 'OK'});
+    assert.deepEqual(JSON.parse(other), {commID: 8, result: true, message: 'OK'});
+});
+
+test('the second reply to a failed command does not reach the next commands', async t => {
+    const {repeater} = await createRepeater(t);
+    const socket = attachTello(repeater, {
+        'land': {now: ['error'], later: ['ok']},
+        'takeoff': {now: ['error No valid imu']},
+        'battery?': {now: ['87']}
+    });
+    for (let count = 0; count < 2; count++) {
+        assert.equal((await repeater.sendCommand({command: 'land'})).message, 'error');
+        assert.equal((await repeater.sendCommand({command: 'takeoff'})).message, 'error No valid imu');
+        assert.equal((await repeater.sendCommand({command: 'battery?'})).message, '87');
+    }
+    assert.deepEqual(socket.responseQue, []);
+});
+
+test('replies left over from an emergency stop are discarded', async t => {
+    const {repeater} = await createRepeater(t);
+    const socket = attachTello(repeater, {
+        'emergency': {now: ['ok']},
+        'takeoff': {now: ['error']}
+    });
+    await repeater.sendCommandAsync({command: 'emergency'});
+    assert.deepEqual(socket.responseQue, ['ok']);
+    assert.equal((await repeater.sendCommand({command: 'takeoff'})).message, 'error');
+});
+
+test('replies that cannot belong to the command are skipped', async t => {
+    const {repeater} = await createRepeater(t);
+    attachTello(repeater, {
+        'battery?': {now: ['ok', '87']},
+        'land': {now: ['87\r\n', 'ok']},
+        'command': {now: ['\u0000\u0001', 'ok']}
+    });
+    assert.equal((await repeater.sendCommand({command: 'battery?'})).message, '87');
+    assert.equal((await repeater.sendCommand({command: 'land'})).message, 'ok');
+    assert.equal((await repeater.sendCommand({command: 'command'})).message, 'ok');
+    repeater.popResponse = async () => false;
+    assert.equal((await repeater.sendCommand({command: 'command'})).replied, false);
+});
+
+test('reset discards the replies left over', async t => {
+    const {repeater} = await createRepeater(t);
+    const socket = attachTello(repeater, {});
+    socket.responseQue.push('ok', '87');
+    await repeater.execModuleCommand({command: 'reset'});
+    assert.deepEqual(socket.responseQue, []);
+});
+
+test('only one sequencer runs after a command restarts it', async t => {
+    const {repeater, connect} = await createRepeater(t, {}, {runSequencer: true});
+    let running = 0;
+    let most = 0;
+    repeater.handleCommands = async request => {
+        if (request.command === 'restart') return repeater.restart();
+        running++;
+        most = Math.max(most, running);
+        await delay(100);
+        running--;
+        await repeater.sendResponse({...request, result: true, message: 'ok'});
+    };
+    const client = await connect();
+    let replies = 0;
+    client.on('message', () => { replies++; });
+    for (let count = 0; count < 2; count++) {
+        client.send('1:module:sync:restart');
+        await delay(900);
+    }
+    for (let id = 2; id < 6; id++) client.send(`${id}:tello:sync:up 50`);
+    await waitFor(() => replies === 4);
+    assert.equal(most, 1);
+});
+
+test('Tello commands without a connection fail and do not stop the sequencer', async t => {
+    const {repeater, connect} = await createRepeater(t, {}, {runSequencer: true});
+    repeater._device = {name: 'TEST', ip: '', port: {udp: 8889}};
+    const client = await connect();
+    const replies = [];
+    client.on('message', message => replies.push(JSON.parse(message)));
+    client.send('1:tello:status:h');
+    client.send('2:tello:sync:battery?');
+    client.send('3:tello:async:emergency');
+    await waitFor(() => replies.length === 3);
+    replies.sort((a, b) => a.commID - b.commID);
+    const message = 'device is not connected';
+    assert.deepEqual(replies, [
+        {commID: 1, result: false, message},
+        {commID: 2, result: false, message, replied: false},
+        {commID: 3, result: false, message}
+    ]);
+});

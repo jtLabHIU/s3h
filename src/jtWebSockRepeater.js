@@ -43,6 +43,55 @@ function isLocalOrigin(origin){
     }
 }
 
+// Tello may send a second reply after an error; wait this long (milliseconds) and discard it.
+const ERROR_SETTLE_TIME = 300;
+// On the ground, `land` gets `error` and then `ok` 600 to 720 ms after it was sent. Wait longer only
+// for it, because the next command can be an urgent one during a flight.
+const LAND_ERROR_SETTLE_TIME = 1000;
+
+/**
+ * tell whether a Tello command asks for a value, for example `battery?`
+ * @param {string} command - Tello command
+ * @returns {boolean}
+ */
+function isQuery(command){
+    return command.trim().endsWith('?');
+}
+
+/**
+ * tell whether a reply cannot belong to the command
+ *  - Tello replies do not name their command, so a reply left over from another command can arrive
+ * @param {string} command - Tello command
+ * @param {string} message - reply from Tello
+ * @returns {boolean}
+ */
+function isUnrelatedReply(command, message){
+    const reply = message.trim();
+    if(command === 'command'){
+        // Tello may send other data before it enters the command mode.
+        return reply !== 'ok';
+    }
+    if(isQuery(command)){
+        return /^ok\b/i.test(reply);
+    }
+    // A value such as `87`, `100.0` or `12s` belongs to a query.
+    return /^[\d.]+s?$/.test(reply);
+}
+
+/**
+ * tell whether a reply means that Tello accepted and executed the command
+ * @param {string} command - Tello command
+ * @param {string} message - reply from Tello
+ * @returns {boolean}
+ */
+function isSuccessfulReply(command, message){
+    const reply = message.trim();
+    if(isQuery(command)){
+        return !/^(error|out of range|unknown command)/i.test(reply);
+    }
+    return /^ok\b/i.test(reply);
+}
+
 /**
  * - WSRPacket:
  *  request / response packet
@@ -54,6 +103,7 @@ function isLocalOrigin(origin){
  * @property {string} command - command string
  * @property {boolean} result - whether command execution was successful
  * @property {string} message - response message
+ * @property {boolean} [replied] - whether Tello replied to a Tello command, even with an error
  */
 let packet = null;
 /**
@@ -223,6 +273,10 @@ class jtWebSockRepeater{
         this._commServ = null;
 
         this._watchdogTerminater = false;
+
+        /** the latest command sequencer
+         *  @type {number} _sequencerID */
+        this._sequencerID = 0;
 
         this._mesh = {};
         this._mesh.sock = null;
@@ -415,12 +469,18 @@ class jtWebSockRepeater{
         return result;
     }
 
-    async waitRequest(){
-        return await sleep.wait(0, 1, async () => {
-            return this._requestQue.length;
+    /**
+     * wait until a request is queued
+     * @param {number} [id] - sequencer that waits; default: the latest one
+     * @returns {Promise<boolean>} - false if the sequencer must stop
+     */
+    async waitRequest(id = this._sequencerID){
+        const ready = await sleep.wait(0, 1, async () => {
+            return id === this._sequencerID && this._requestQue.length;
         }, async () => {
-            return this._watchdogTerminater;
+            return this._watchdogTerminater || id !== this._sequencerID;
         });
+        return ready && id === this._sequencerID;
     }
 
     /**
@@ -447,7 +507,8 @@ class jtWebSockRepeater{
         const sender = JSON.stringify({
             'commID': parseInt(response.commID),
             'result': response.result,
-            'message': response.message
+            'message': response.message,
+            'replied': response.replied
         });
         if(response.sock){
             if(response.sock.readyState === ws.OPEN){
@@ -519,7 +580,10 @@ class jtWebSockRepeater{
      */
     async start(){
         this._watchdogTerminater = false;
-        while(await this.waitRequest()){
+        // Only the latest sequencer may run: a restart can be requested by a command that the
+        // previous one is executing, and two of them would send commands at the same time.
+        const id = ++this._sequencerID;
+        while(await this.waitRequest(id)){
             const request = this.request;
             if(request){
                 if(request.sock.readyState === ws.OPEN){
@@ -632,11 +696,20 @@ class jtWebSockRepeater{
 
     async sendCommand(req){
         let response = req;
+        response.result = false;
+        response.replied = false;
         const device = this._device;
+        if(!device.socket){
+            response.message = 'device is not connected';
+            return response;
+        }
         const message = Buffer.from(req.command);
         this.log('send to device:', req.command);
         try{
-            await device.socket.send(message, 0, message.length,
+            const socket = device.socket;
+            this._discardReplies(socket);
+            socket.sentAt = Date.now();
+            await socket.send(message, 0, message.length,
                 device.port.udp, device.ip,
                 function(err){
                     if(err){
@@ -644,30 +717,23 @@ class jtWebSockRepeater{
                     }
                 }
             );
-            response.message = await this.popResponse(device.socket);
+            response.message = await this._receiveReply(req.command, socket);
             if(response.message === false){
-                response.result = false;
                 response.message = 'recv from device: response timeout'
             }else{
-                if(req.command === 'command'){
-                    while(response.message !== 'ok' || response.result){
-                        this.log('binary mode stream detected: skip');
-                        response.message = await this.popResponse(device.socket);
-                        if(response.message === false){
-                            response.result = false;
-                            response.message = 'recv from device: response timeout'
-                        }
-                    }
-                } else if(req.command === 'streamon' && response.message === 'ok'){
-                    await this.startStreamViewer();
-                } else if(req.command === 'streamoff' && response.message === 'ok'){
-                    await this.stopStreamViewer();
-                } else if(response.message == 'error'){
-                    response.result = false;
-                }
-
-                response.result = true;
+                response.replied = true;
                 this.log('recv from device:', response.message);
+                const success = isSuccessfulReply(req.command, response.message);
+                if(success && req.command === 'streamon'){
+                    await this.startStreamViewer();
+                } else if(success && req.command === 'streamoff'){
+                    await this.stopStreamViewer();
+                }
+                response.result = success;
+                if(!success){
+                    await sleep(req.command === 'land' ? LAND_ERROR_SETTLE_TIME : ERROR_SETTLE_TIME);
+                    this._discardReplies(socket);
+                }
             }
         }catch(e){
             this.log('device command send error:', e);
@@ -680,9 +746,40 @@ class jtWebSockRepeater{
         return response;
     }
 
+    /**
+     * discard replies that no command is waiting for
+     *  - otherwise the next commands would receive them one after another
+     * @param {object} socket - device command socket
+     */
+    _discardReplies(socket){
+        while(socket && socket.responseQue && socket.responseQue.length){
+            this.log('discard an unexpected device reply:', socket.responseQue.shift());
+        }
+    }
+
+    /**
+     * wait for the reply to a command, skipping replies that cannot belong to it
+     * @param {string} command - Tello command
+     * @param {object} socket - device command socket
+     * @returns {Promise<string|boolean>} - reply, or false on timeout
+     */
+    async _receiveReply(command, socket){
+        let message = await this.popResponse(socket);
+        while(message !== false && isUnrelatedReply(command, message)){
+            this.log('discard an unrelated device reply:', message);
+            message = await this.popResponse(socket);
+        }
+        return message;
+    }
+
     async sendCommandAsync(req){
         let response = req;
         const device = this._device;
+        if(!device.socket){
+            response.result = false;
+            response.message = 'device is not connected';
+            return response;
+        }
         const message = Buffer.from(req.command);
         this.log('send to device as async:', req.command);
         try{
@@ -707,6 +804,11 @@ class jtWebSockRepeater{
     async respondStatusCommand(req){
         let response = req;
         const device = this._device;
+        if(!device.status){
+            response.result = false;
+            response.message = 'device is not connected';
+            return response;
+        }
         const param = Buffer.from(req.command);
         if(device.status.status[param] !== undefined){
             this.log('status requested: ' + param + ' = ' + device.status.status[param]);
@@ -741,6 +843,7 @@ class jtWebSockRepeater{
         }else if(command == 'reset'){
             this.log('execModuleCommand: reset invoked');
             await this.restart();
+            this._discardReplies(this._device.socket);
             response.result = false;
             response.message = 'done'
             this.log('execModuleCommand: reset done');
@@ -1184,7 +1287,11 @@ class jtWebSockRepeater{
             const socket = dgram.createSocket('udp4');
             device.socket = socket;
             socket.responseQue = [];
-            socket.on('message', msg => socket.responseQue.push(msg.toString()));
+            socket.on('message', msg => {
+                const reply = msg.toString();
+                this.log('device reply:', reply.trim(), `(+${Date.now() - socket.sentAt} ms)`);
+                socket.responseQue.push(reply);
+            });
             if(!(await this._bindDeviceSocket(socket, device.via.udp, 'devSock'))){
                 await this._closeDeviceConnection();
                 response.message = 'device command socket could not be opened';

@@ -92,6 +92,14 @@ Closing one helper connection does not stop another connected client's command
 processing or close the device UDP sockets. Device sockets and the stream viewer
 are closed when the last helper client disconnects; queued requests from closed
 clients are discarded rather than executed after they leave.
+A Tello command succeeds only if Tello replies `ok` (for a query such as
+`battery?`, anything but an error). The reply to the client also has `replied`,
+which is true whenever Tello replied, even with an error. Tello replies do not
+name their command, and Tello can send more replies than expected (for example
+`error` and then `ok` to `land` on the ground), so leftover replies are
+discarded before each command, after an error, and on `reset`.
+Tello replies `ok` to `land` before its propellers stop, so a `takeoff` sent
+right after it can tip Tello over. Wait until they stop (for example, 5 seconds).
 After Tello acknowledges `streamon`, the repeater starts `asset/ffplay.exe`.
 Its output is streamed to the s3h console rather than accumulated in an
 `exec` buffer; periodic player statistics are disabled. Repeated `streamon`
