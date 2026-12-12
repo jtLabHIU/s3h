@@ -271,6 +271,23 @@ compass returns bearing `0` (V2) or an empty value (V1). Writing `1` to
 a V1 on the device instead (for example with `input.calibrateCompass()`).
 Calibration is stored on the device and survives power cycles and reflashing.
 
+With **No Pairing Required**, anyone nearby with a Bluetooth LE app can connect
+to a micro:bit, read its buttons and write to its LEDs. Only sensor values and
+display data are exchanged, so the risk is mischief or a mix-up rather than a
+data leak. A micro:bit accepts one connection at a time: while another PC is
+connected, it does not appear in a scan and cannot be connected. For a class:
+
+- Label each micro:bit with its five-letter name (shown, for example, by a
+  MakeCode program that displays `control.deviceName()`) and connect to the
+  micro:bit with that name; a scan also lists the micro:bits of other groups.
+  Numbered labels can be used to assign a micro:bit to each PC or group.
+- If your micro:bit is missing from a scan, another PC may be connected to it:
+  disconnect there, or press the micro:bit's reset button.
+- Turn off micro:bits that are not in use; closing Scratch disconnects the
+  micro:bit (jtS3H disconnects when its last client leaves).
+- Pairing modes such as MakeCode's JustWorks pairing need Windows pairing on
+  each PC and have not been tested with jtS3H; use No Pairing Required.
+
 ## License
 
 jtS3H is licensed under the MIT License; see [LICENSE](LICENSE).
