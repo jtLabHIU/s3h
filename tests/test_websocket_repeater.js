@@ -114,6 +114,21 @@ test('Mesh start returns one network information snapshot', async t => {
     assert.equal(lookups, 1);
 });
 
+test('device information is kept, replaced on request, and removed', async t => {
+    const {repeater} = await createRepeater(t);
+    const tello = {name: 'D2D555', ssid: 'TELLO-D2D555', mac: 'D2D555'};
+    repeater.addDeviceInfo(tello);
+    repeater.addDeviceInfo({...tello, mac: 'other'});
+    assert.equal(repeater._device.mac, 'D2D555', 'an existing device is kept');
+    repeater.addDeviceInfo({...tello, mac: 'other'}, true);
+    assert.equal(repeater._device.mac, 'other', 'an existing device is replaced on request');
+    assert.equal(repeater._devices.filter(device => device.name === tello.name).length, 1);
+    assert.equal(repeater.removeDeviceInfo(tello.name), true);
+    assert.equal(repeater._device.name, null);
+    assert.equal(repeater._devices.some(device => device.name === tello.name), false);
+    assert.equal(repeater.removeDeviceInfo(tello.name), false);
+});
+
 test('only clients on this PC that are not other web sites are accepted', async t => {
     const {server, logs, connect} = await createRepeater(t);
     const {address, port} = server.address();

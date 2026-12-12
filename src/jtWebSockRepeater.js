@@ -354,7 +354,7 @@ class jtWebSockRepeater{
         if(!target || overWrite){
             if(overWrite){
                 this.log('addDeviceInfo: over write');
-                removeDeviceInfo(device.name);
+                this.removeDeviceInfo(device.name);
             }
             this.log('addDeviceInfo: new device');
             this._devices.push(device);
@@ -366,17 +366,17 @@ class jtWebSockRepeater{
     }
 
     removeDeviceInfo(name){
-        let result = false;
-        if(this._device.name == name){
+        if(this._device && this._device.name == name){
             this._device = { 'name': null };
         }
-        this._devices.filter( (value, index, array) => {
-            if(value.name === name){
-                array.splice(index, 1);
-                result = true;
+        // remove from the end, so that removing one does not skip the next
+        const before = this._devices.length;
+        for(let i = this._devices.length - 1; i >= 0; i--){
+            if(this._devices[i].name === name){
+                this._devices.splice(i, 1);
             }
-        });
-        return result;
+        }
+        return this._devices.length !== before;
     }
 
     async init(){
