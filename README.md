@@ -85,6 +85,16 @@ npm test
 The micro:bit and Bluetooth host tests use fake noble, micro:bit and utility
 process objects; they do not touch the Bluetooth adapter.
 
+For a manual Mesh test, open `tests/jtMesh-host-test.sb3` on one PC and
+`tests/jtMesh-peer-test.sb3` on another, each with its own running jtS3H. The
+Mesh server relays a message only to the other clients and each jtS3H has one
+Mesh connection, so one PC cannot test both sides. The green flag hosts Mesh,
+or asks for the host's IP address and joins it. The space key changes the
+project's variable and sends a broadcast; the other side shows the received
+broadcast and the variable through the jtMesh sensor reporter. The `h` (host)
+and `j` (peer) keys host or join again, and `s` stops hosting or leaves Mesh.
+`python3 -I tests/make_mesh_sb3.py tests` regenerates both projects.
+
 The repeater accepts WebSocket connections from the same PC only: it listens on
 127.0.0.1 and rejects browsers whose page is neither Scratch Desktop nor an
 editor opened from localhost. Open the development editor with a `localhost` or
