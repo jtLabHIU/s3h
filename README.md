@@ -131,6 +131,9 @@ Tello seems to stop a single motion after about 10 to 12 seconds, replying
 which moved only 1 to 2 m; the SDK guide does not explain this error). Keep each
 motion shorter than about 10 seconds: for example, at speed 10 cm/s, move at
 most 100 cm at a time. The default speed is 100 cm/s, the SDK maximum.
+The `wifi` and `ap` blocks send a Wi-Fi password; jtS3H and the helper show it
+as `***` in their logs, but the project file keeps it in the block as it is.
+Do not share a project with a password in these blocks.
 After Tello acknowledges `streamon`, the repeater starts `asset/ffplay.exe`.
 Its output is streamed to the s3h console rather than accumulated in an
 `exec` buffer; periodic player statistics are disabled. Repeated `streamon`

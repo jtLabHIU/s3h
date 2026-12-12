@@ -227,6 +227,50 @@ test('Mesh notifications retain their existing JSON format', async t => {
     });
 });
 
+test('logs hide the password of the Tello Wi-Fi commands', async t => {
+    const {repeater, logs, connect} = await createRepeater(t, {}, {runSequencer: true});
+    const {maskSecrets} = repeater.constructor;
+    assert.equal(maskSecrets('wifi TELLO-ABC pass word'), 'wifi TELLO-ABC ***');
+    assert.equal(maskSecrets('ap HomeAP secret'), 'ap HomeAP ***');
+    assert.equal(maskSecrets('wifi?'), 'wifi?');
+    assert.equal(maskSecrets('wifi TELLO-ABC'), 'wifi TELLO-ABC');
+    assert.equal(maskSecrets('takeoff'), 'takeoff');
+
+    const client = await connect();
+    const message = once(client, 'message');
+    client.send('1:tello:sync:ap HomeAP secret');
+    await message;
+    assert.ok(logs.some(line => line.includes('ap HomeAP ***')));
+    assert.ok(logs.every(line => !line.includes('secret')));
+});
+
+test('Mesh notifications reach every connected client', async t => {
+    const {repeater, meshSocket, connect} = await createRepeater(t);
+    const first = await connect();
+    const second = await connect();
+    await repeater.connectToMesh({});
+    const text = Buffer.from('broadcast "go"');
+    const packet = Buffer.alloc(4 + text.length);
+    packet.writeInt32BE(text.length);
+    text.copy(packet, 4);
+    const messages = [once(first, 'message'), once(second, 'message')];
+    meshSocket.emit('data', packet);
+    for (const message of await Promise.all(messages)) {
+        assert.deepEqual(JSON.parse(message[0]), {
+            commID: -1, result: true, message: 'broadcast', key: 'go', value: null
+        });
+    }
+
+    // the remaining client still receives after the last one leaves
+    const secondClosed = once(second, 'close');
+    second.close();
+    await secondClosed;
+    await waitFor(() => repeater._commServ.clients.size === 1);
+    const message = once(first, 'message');
+    meshSocket.emit('data', packet);
+    assert.equal(JSON.parse((await message)[0]).key, 'go');
+});
+
 test('closing the repeater disconnects all clients and runs server cleanup', async t => {
     const {repeater, server, connect, isStopped} = await createRepeater(t);
     const first = await connect();

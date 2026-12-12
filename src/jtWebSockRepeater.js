@@ -19,6 +19,17 @@ const sleep = require('./jtDevice/jtSleep');
 const { jtShell } = require('./jtShell');
 const { logger } = require('./jtDebugConsole');
 const { meshServer, readMeshPackets, parseMeshMessage } = require('./jtMesh');
+
+/**
+ * hide the password of the Tello Wi-Fi commands `wifi <SSID> <password>` and
+ * `ap <SSID> <password>` for logs; the command sent to Tello is not changed
+ * @param {string} command - a command from the helper
+ * @returns {string} - the command with `***` for the password
+ */
+function maskSecrets(command){
+    if(typeof command !== 'string') return command;
+    return command.replace(/^(\s*(?:wifi|ap)\s+\S+\s+)\S[\s\S]*$/, '$1***');
+}
 const NetUtil = require('./jtNetUtil');
 
 // Accept WebSocket clients on this PC only.
@@ -430,14 +441,14 @@ class jtWebSockRepeater{
                     // and Tello states received already bypass it as well.
                     }else if(request.type != 'async' && request.type != 'broadcast' && request.type != 'status' &&
                         request.target != 'microbit' && request.target != 'mesh'){
-                        this.log('commSock accept a sequential command:', request.target, request.type, request.command);
+                        this.log('commSock accept a sequential command:', request.target, request.type, maskSecrets(request.command));
                         this._requestQue.push(request);
                     }else{
                         if(!this.isPollingRequest(request)){
-                            this.log('commSock accept an immediate command:', request.target, request.type, request.command);
+                            this.log('commSock accept an immediate command:', request.target, request.type, maskSecrets(request.command));
                         }
                         this.handleCommands(request).catch(error => {
-                            this.log('immediate command failed:', request.command, error);
+                            this.log('immediate command failed:', maskSecrets(request.command), error);
                         });
                     }
                 });
@@ -547,7 +558,7 @@ class jtWebSockRepeater{
     _rejectBusy(request){
         // A monitor on the stage repeats a query many times a second.
         if(!isQuery(request.command)){
-            this.log('request rejected, another one is not finished:', request.command);
+            this.log('request rejected, another one is not finished:', maskSecrets(request.command));
         }
         this.sendResponse({
             ...request, result: false, replied: false, message: '実行中のため受け付けられません'
@@ -614,7 +625,7 @@ class jtWebSockRepeater{
         // a failed micro:bit command is still logged by execMicrobitCommand.
         const quiet = this.isPollingRequest(request);
         if(!quiet){
-            this.log('handleCommand:', request.command);
+            this.log('handleCommand:', maskSecrets(request.command));
         }
         let response = request;
         // command for client
@@ -792,7 +803,7 @@ class jtWebSockRepeater{
             return response;
         }
         const message = Buffer.from(req.command);
-        this.log('send to device:', req.command);
+        this.log('send to device:', maskSecrets(req.command));
         try{
             const socket = device.socket;
             this._discardReplies(socket);
@@ -871,7 +882,7 @@ class jtWebSockRepeater{
             return response;
         }
         const message = Buffer.from(req.command);
-        this.log('send to device as async:', req.command);
+        this.log('send to device as async:', maskSecrets(req.command));
         try{
             await device.socket.send(message, 0, message.length,
                 device.port.udp, device.ip,
@@ -1163,8 +1174,16 @@ class jtWebSockRepeater{
                         'key': mesh.key,
                         'value': mesh.value
                     });
-                    if(!this._watchdogTerminater && this._commServ.connected){
-                        this._commServ.sock.send(sender);
+                    // every connected client receives Mesh, not only the last one
+                    if(!this._watchdogTerminater){
+                        for(const client of this._commServ.clients){
+                            if(client.readyState !== ws.OPEN) continue;
+                            try{
+                                client.send(sender);
+                            }catch(error){
+                                this.log('Mesh notification send failed:', error);
+                            }
+                        }
                     }
                 }
             }
@@ -1474,4 +1493,5 @@ class jtWebSockRepeater{
 module.exports = jtWebSockRepeater;
 module.exports.Portal = Portal;
 module.exports.Device = Device;
+module.exports.maskSecrets = maskSecrets;
 
