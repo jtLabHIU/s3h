@@ -341,6 +341,8 @@ class jtShell{
     /**
      * wraped spawn
      *  - stdout/stderr of the returned object are decoded text streams
+     *  - on Windows, the arguments are joined with spaces and never quoted,
+     *    so an argument must not contain spaces or characters special to cmd.exe
      * @param {string} arg_command - the command to run
      * @param {string[]} [arg_args] - list of string arguments
      * @param {object} [arg_options] - specific options, `decodePage` is also accepted

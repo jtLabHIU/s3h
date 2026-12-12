@@ -131,7 +131,10 @@ The installed `arp` command must be available. Hardware validation of these
 connection lifecycle changes is pending; other OSes have not been validated.
 The `ping` module uses the system ping command; its raw output may be garbled
 on Japanese Windows, so connection checks use the parsed `alive` value rather
-than localized output text. The command must be available.
+than localized output text. On Windows, `alive` is true if a line has at least
+three fields with `=` or `<`, such as `=32`, `<1ms` and `TTL=255`, which stay
+ASCII in localized output; an unreachable message has none of them. The command
+must be available.
 On exit, jtS3H leaves the current Wi-Fi network only if it is the Tello network
 that jtS3H itself connected to, and returns to the network used before it. The
 Tello disconnect command returns to that network as well. Any other network is
@@ -157,18 +160,26 @@ The first connection after jtS3H starts, and one to a different Tello, scans for
 the network. Connecting again to the same Tello skips the scan, which takes
 seconds, and scans only if it fails.
 
+Limitations of the Wi-Fi operations: only a PC with a single Wi-Fi adapter has
+been validated; `netsh` is run without naming an interface, and the behavior
+with more than one adapter is not known. Recent Windows versions let `netsh`
+and WiFiManager read Wi-Fi information only if location access is allowed in
+the Windows privacy settings; keep it allowed. The behavior when it is denied
+has not been validated (the Wi-Fi state probably cannot be read, and connections
+fail).
+
 On Windows, DNS deregistration of the previous network can delay Tello IPv4
 readiness. Windows tries to update and remove this PC's DNS records on the DNS
 servers of the previous network, and gives this PC an address on the Tello
 network only after those tries end. A try ends at once if there is no route to
 the server, but waits for a timeout of about 12 seconds if the request goes out
-and is never answered. After an iPhone hotspot with a wired LAN also connected,
-the tries to its DNS servers (an IPv4 address, probably routed through the wired
-LAN, and an IPv6 link-local address) timed out, and Tello answered 26 to 38
-seconds after the connection; without the wired LAN, it answered in 9 to 12
-seconds (two tries). From a campus Wi-Fi network, the tries usually failed at
-once, though a single timeout (about 15 seconds) was also seen. The System event
-log shows them as DNS Client events 8015 and 8033 (timeouts) or 8020 and 8038.
+and is never answered. After an iPhone hotspot, the tries to its DNS servers
+(an IPv4 address and an IPv6 link-local address) usually timed out, and Tello
+answered 26 to 40 seconds after the connection, with or without a wired LAN;
+a few connections answered in 9 to 12 seconds, for reasons not known. From a
+campus Wi-Fi network, the tries usually failed at once, though a single timeout
+(about 15 seconds) was also seen. The System event log shows them as DNS
+Client events 8015 and 8033 (timeouts) or 8020 and 8038.
 While waiting, jtS3H logs `jtWiFi:host check` lines with the IPv4 addresses of
 this PC, the ARP entry and the ping result, when one of them changes and every
 5 seconds: the address of the previous network may stay on the Wi-Fi adapter,
