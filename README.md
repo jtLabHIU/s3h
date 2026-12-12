@@ -95,6 +95,11 @@ broadcast and the variable through the jtMesh sensor reporter. The `h` (host)
 and `j` (peer) keys host or join again, and `s` stops hosting or leaves Mesh.
 `python3 -I tests/make_mesh_sb3.py tests` regenerates both projects.
 
+Only the PC that hosts Mesh listens for connections, on TCP port 42001. Allow
+jtS3H in the Windows firewall on that PC, and also in the firewall of any
+security software such as ESET: it may drop the connection silently, so that
+joining times out (`ETIMEDOUT`) although ping and Remote Desktop work.
+
 The repeater accepts WebSocket connections from the same PC only: it listens on
 127.0.0.1 and rejects browsers whose page is neither Scratch Desktop nor an
 editor opened from localhost. Open the development editor with a `localhost` or
