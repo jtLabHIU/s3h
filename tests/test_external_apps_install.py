@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -43,7 +44,12 @@ class ExternalAppsInstallTests(unittest.TestCase):
 url="$6"
 output="$8"
 echo "$url" >> "$CALLS"
+if [ -n "$GYAN_FAIL" ] && [[ "$url" == https://www.gyan.dev/* ]]; then
+    printf 'partial' > "$output"
+    exit 22
+fi
 case "$url" in
+    https://api.github.com/repos/GyanD/codexffmpeg/releases/latest) cp "$FIXTURES/release.json" "$output";;
     *.sha256) cp "$FIXTURES/sha256" "$output";;
     *.zip) cp "$FIXTURES/ffmpeg.zip" "$output";;
     *) exit 1;;
@@ -107,6 +113,61 @@ esac
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("SHA-256", result.stderr)
         self.assertFalse((self.repo / "packages/ffplay").exists())
+
+    def write_mirror_release(self, **overrides):
+        asset = {
+            "name": "ffmpeg-9.1-essentials_build.zip",
+            "state": "uploaded",
+            "browser_download_url":
+                "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+            "digest": "sha256:" + hashlib.sha256(self.archive.read_bytes()).hexdigest(),
+        }
+        asset.update(overrides)
+        release = {"tag_name": "9.1", "assets": [
+            asset,
+            {"name": "ffmpeg-9.1-essentials_build.7z", "state": "uploaded",
+             "browser_download_url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/x.7z",
+             "digest": "sha256:" + "1" * 64},
+        ]}
+        (self.root / "release.json").write_text(json.dumps(release))
+
+    def test_falls_back_to_github_mirror(self):
+        self.env["GYAN_FAIL"] = "fail"
+        self.write_mirror_release()
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("GitHub mirror", result.stderr)
+        self.assertEqual((self.repo / "asset/ffplay.exe").read_bytes(), b"ffplay")
+        self.assertEqual((self.repo / "packages/ffplay/archive.sha256").read_text().strip(),
+                         hashlib.sha256(self.archive.read_bytes()).hexdigest())
+        self.assertEqual((self.root / "calls").read_text().splitlines()[-2:], [
+            "https://api.github.com/repos/GyanD/codexffmpeg/releases/latest",
+            "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+        ])
+
+    def test_rejects_invalid_github_mirror_release(self):
+        self.env["GYAN_FAIL"] = "fail"
+        cases = {
+            "digest": {"digest": "sha256:" + "0" * 64},
+            "url": {"browser_download_url": "https://example.com/ffmpeg-9.1-essentials_build.zip"},
+            "missing digest": {"digest": None},
+        }
+        for name, overrides in cases.items():
+            with self.subTest(name):
+                self.write_mirror_release(**overrides)
+                result = self.install()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Error:", result.stderr)
+                self.assertFalse((self.repo / "packages/ffplay").exists())
+                self.assertEqual(list((self.repo / "packages").glob(".ffplay.*")), [])
+
+    def test_gyan_checksum_failure_does_not_fall_back(self):
+        (self.root / "sha256").write_text("0" * 64)
+        self.write_mirror_release()
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SHA-256 verification failed", result.stderr)
+        self.assertNotIn("api.github.com", (self.root / "calls").read_text())
 
     def test_rejects_unsafe_ffmpeg_entries(self):
         original = self.archive.read_bytes()

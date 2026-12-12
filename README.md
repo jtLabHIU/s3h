@@ -49,7 +49,11 @@ jtS3H and Scratch Desktop and try again.
 
 The Windows installer downloads WiFiManager from its latest GitHub release and
 Gyan's latest FFmpeg essentials ZIP into `packages/`. It verifies the ZIPs'
-published SHA-256 values. Licenses are retained, and executables are copied to
+published SHA-256 values. If the FFmpeg ZIP or its checksum cannot be downloaded
+from gyan.dev, the installer downloads the essentials ZIP of the latest release
+of Gyan's GitHub mirror (GyanD/codexffmpeg) and verifies the SHA-256 digest
+published by GitHub instead. A checksum mismatch stops the installer without
+trying the mirror. Licenses are retained, and executables are copied to
 `asset/WiFiManager.exe` and `asset/ffplay.exe`.
 Existing packages are reused without downloading or
 updating; repair or remove an incomplete package before retrying. To update a

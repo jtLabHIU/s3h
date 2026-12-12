@@ -200,19 +200,64 @@ if [ ! -e "$package_dir" ]; then
 fi
 
 # Download the Gyan release and verify its published checksum.
+# A failed download from gyan.dev falls back to Gyan's GitHub mirror; a failed checksum does not.
 if [ ! -e "$packages_dir/ffplay" ]; then
     temp_dir="$(mktemp -d "$packages_dir/.ffplay.XXXXXXXX")" || {
         echo "Error: Could not create a temporary ffplay directory in $packages_dir." >&2
         exit 1
     }
     base_url="https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+    unset expected
     echo "Downloading the latest Gyan FFmpeg release for ffplay..."
-    if ! curl -fsSL --proto '=https' --proto-redir '=https' "$base_url.sha256" -o "$temp_dir/sha256" ||
-       ! curl -fsSL --proto '=https' --proto-redir '=https' "$base_url" -o "$temp_dir/release.zip"; then
-        echo "Error: Could not download FFmpeg or its checksum." >&2
+    if curl -fsSL --proto '=https' --proto-redir '=https' "$base_url.sha256" -o "$temp_dir/sha256" &&
+       curl -fsSL --proto '=https' --proto-redir '=https' "$base_url" -o "$temp_dir/release.zip"; then
+        expected="$(tr -d '\r\n' < "$temp_dir/sha256")"
+    elif ! rm -f -- "$temp_dir/sha256" "$temp_dir/release.zip"; then
+        echo "Error: Could not remove the incomplete FFmpeg download in $temp_dir." >&2
         exit 1
     fi
-    expected="$(tr -d '\r\n' < "$temp_dir/sha256")"
+
+    # Fall back to Gyan's GitHub mirror and its published asset digest.
+    if [ -z "${expected+set}" ]; then
+        echo "Warning: Could not download FFmpeg from gyan.dev; trying Gyan's GitHub mirror (GyanD/codexffmpeg)..." >&2
+        if ! curl -fsSL --proto '=https' --proto-redir '=https' \
+            "https://api.github.com/repos/GyanD/codexffmpeg/releases/latest" -o "$temp_dir/release.json"; then
+            echo "Error: Could not download FFmpeg from gyan.dev or obtain the GitHub mirror release information." >&2
+            exit 1
+        fi
+        release="$(jq -er '
+            [.assets[] | select(.state == "uploaded" and
+                (.name | type == "string" and test("^ffmpeg-[A-Za-z0-9._+-]+-essentials_build\\.zip$")))] as $assets
+            | if ($assets | length) == 1 then
+                [.tag_name, $assets[0].name, $assets[0].browser_download_url, $assets[0].digest][]
+              else error("Expected exactly one essentials ZIP") end
+            | select(type == "string")
+        ' "$temp_dir/release.json")"
+        if [ "$?" != "0" ]; then
+            echo "Error: Invalid FFmpeg GitHub mirror release information." >&2
+            exit 1
+        fi
+        mapfile -t release_fields <<< "$release"
+        if [ "${#release_fields[@]}" != "4" ]; then
+            echo "Error: Missing FFmpeg GitHub mirror release tag, URL, or digest." >&2
+            exit 1
+        fi
+        tag="${release_fields[0]}"
+        filename="${release_fields[1]}"
+        url="${release_fields[2]}"
+        digest="${release_fields[3]}"
+        if [[ ! "$tag" =~ ^[A-Za-z0-9._+-]+$ ]] ||
+           [ "$url" != "https://github.com/GyanD/codexffmpeg/releases/download/$tag/$filename" ] ||
+           [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Error: Invalid FFmpeg GitHub mirror release tag, download URL, or SHA-256 digest." >&2
+            exit 1
+        fi
+        if ! curl -fsSL --proto '=https' --proto-redir '=https' "$url" -o "$temp_dir/release.zip"; then
+            echo "Error: Could not download FFmpeg from the GitHub mirror: $url" >&2
+            exit 1
+        fi
+        expected="${digest#sha256:}"
+    fi
     actual="$(sha256sum < "$temp_dir/release.zip")" || {
         echo "Error: Could not calculate FFmpeg ZIP SHA-256." >&2
         exit 1
