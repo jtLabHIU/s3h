@@ -107,6 +107,11 @@ clients must wait longer. Received Tello states, Mesh messages (sent on every
 variable change) and `async` commands are handled immediately.
 Tello replies `ok` to `land` before its propellers stop, so a `takeoff` sent
 right after it can tip Tello over. Wait until they stop (for example, 5 seconds).
+Tello seems to stop a single motion after about 10 to 12 seconds, replying
+`error Not joystick` and landing (observed with `speed 10` and `forward 500`,
+which moved only 1 to 2 m; the SDK guide does not explain this error). Keep each
+motion shorter than about 10 seconds: for example, at speed 10 cm/s, move at
+most 100 cm at a time. The default speed is 100 cm/s, the SDK maximum.
 After Tello acknowledges `streamon`, the repeater starts `asset/ffplay.exe`.
 Its output is streamed to the s3h console rather than accumulated in an
 `exec` buffer; periodic player statistics are disabled. Repeated `streamon`
