@@ -18,7 +18,7 @@ const wifi = require('./jtWiFi');
 const sleep = require('./jtDevice/jtSleep');
 const { jtShell } = require('./jtShell');
 const { logger } = require('./jtDebugConsole');
-const { meshServer } = require('./jtMesh');
+const { meshServer, readMeshPackets, parseMeshMessage } = require('./jtMesh');
 const NetUtil = require('./jtNetUtil');
 
 // Accept WebSocket clients on this PC only.
@@ -1147,49 +1147,25 @@ class jtWebSockRepeater{
             this.log(err);
         });
 
-        // Mesh recognizer
+        // Mesh recognizer: packets may be split or joined by TCP
+        let inputBuffer = Buffer.alloc(0);
         this._mesh.sock.on('data', (data) => {
-            // get message length
-            const len = data.readInt32BE();
-            let params = data.toString('utf8', 4, len+4).split(' ');
-            // message type: `broadcast` or `sensor-update`
-            const messageType = params.shift().toLowerCase();
-            // request each message
-            while(params.length>0 && params[0].length>0){
-                this.log(params.length, params[0], params[0].length);
-                // broadcast message or sensor name
-                let key = params.shift();
-                if(key.slice(0, 1) === '"'){
-                    if(key.slice(-1) === '"'){
-                        key = key.slice(1, key.length-1);
-                    }else{
-                        this.log('invalid Remote Sensors Protocol key')
+            const {messages, rest} = readMeshPackets(Buffer.concat([inputBuffer, data]));
+            inputBuffer = rest;
+            for(const message of messages){
+                // message type: `broadcast` or `sensor-update`
+                for(const mesh of parseMeshMessage(-1, message)){
+                    // request to helper as Mesh message (commID:-1)
+                    const sender = JSON.stringify({
+                        'commID': -1,
+                        'result': true,
+                        'message': mesh.messageType,
+                        'key': mesh.key,
+                        'value': mesh.value
+                    });
+                    if(!this._watchdogTerminater && this._commServ.connected){
+                        this._commServ.sock.send(sender);
                     }
-                }
-
-                // sensor value
-                let value = null;
-                if(params.length>0){
-                    value = params.shift();
-                    if(value.slice(0, 1) === '"'){
-                        if(value.slice(-1) === '"'){
-                            value = value.slice(1, value.length-1);
-                        }else{
-                            this.log('invalid Remote Sensors Protocol value');
-                        }
-                    }
-                }
-
-                // request to helper as Mesh message (commID:-1)
-                const sender = JSON.stringify({
-                    'commID': -1,
-                    'result': true,
-                    'message': messageType,
-                    'key': key,
-                    'value': value
-                });
-                if(!this._watchdogTerminater && this._commServ.connected){
-                    const res = this._commServ.sock.send(sender);
                 }
             }
         });
@@ -1354,7 +1330,10 @@ class jtWebSockRepeater{
                     const count = await this._wifi.init(false, device.ssid);
                     if(!count){
                         await this._closeDeviceConnection();
-                        response.message = 'WiFi down';
+                        // tell a PC without a usable Wi-Fi adapter from one that found no network
+                        const state = this._wifi.connectionState;
+                        response.message = state.success ? 'no Wi-Fi network found'
+                            : 'Wi-Fi is not available: ' + state.msg;
                         return response;
                     }
                     this.log('WiFi found ' + count + ' APs', elapsed());

@@ -20,6 +20,127 @@ const { logger } = require('./jtDebugConsole');
  * @property {string|null} value - message value
  */
 
+/** largest Mesh packet accepted, to drop a broken stream instead of waiting forever */
+const MAX_PACKET_LENGTH = 1024 * 1024;
+
+/**
+ * take complete packets of Remote Sensors Protocol from received bytes
+ *  - a packet is a 4-byte big-endian length and a UTF-8 message
+ *  - a packet split over several receptions is kept in `rest` until it is complete
+ * @param {Buffer} buffer - bytes received so far
+ * @returns {{messages: string[], rest: Buffer}} - complete messages and the remaining bytes
+ */
+function readMeshPackets(buffer){
+    const messages = [];
+    let rest = buffer;
+    while(rest.length >= 4){
+        const length = rest.readUInt32BE(0);
+        if(length > MAX_PACKET_LENGTH){
+            logger.log('invalid Mesh packet: too long, received data is dropped:', length);
+            return {messages, rest: Buffer.alloc(0)};
+        }
+        if(rest.length < length + 4){
+            break;
+        }
+        messages.push(rest.toString('utf8', 4, length + 4).trimEnd());
+        rest = rest.subarray(length + 4);
+    }
+    return {messages, rest};
+}
+
+/**
+ * split the body of a Mesh message into tokens
+ * @param {string} body - message without its type
+ * @returns {string[]} - tokens without quotes
+ */
+function tokenizeMeshMessage(body){
+    const tokens = [];
+    let pos = 0;
+    while(pos < body.length){
+        if(body[pos] === ' '){
+            pos++;
+            continue;
+        }
+        let token = '';
+        if(body[pos] === '"'){
+            // a quoted token ends at a single quote; `""` stands for a quote
+            pos++;
+            while(pos < body.length){
+                if(body[pos] === '"'){
+                    if(body[pos + 1] === '"'){
+                        token += '"';
+                        pos += 2;
+                        continue;
+                    }
+                    pos++;
+                    break;
+                }
+                token += body[pos++];
+            }
+        }else{
+            while(pos < body.length && body[pos] !== ' '){
+                token += body[pos++];
+            }
+        }
+        tokens.push(token);
+    }
+    return tokens;
+}
+
+/**
+ * parse Mesh message
+ *  - `sensor-update` takes pairs of a name and a value, the other types take names
+ *  - a quoted token may contain spaces and `""` for a quote, and may be empty
+ * @param {number} [clientID=-1] - who is this message from
+ * @param {String} message - Mesh message
+ * @returns {MeshData[]} - Mesh message array, empty for an invalid message
+ */
+function parseMeshMessage(clientID = -1, message = null){
+    const result = [];
+    if(!message){
+        return result;
+    }
+    const pos = message.indexOf(' ');
+    if(pos<0 || pos>32){
+        /** @todo what is `send-vars`? it looks indicate `loopback` */
+        logger.log('invalid Mesh message: no or too long message type.');
+        logger.log(message);
+        return result;
+    }
+    const messageType = message.slice(0, pos).toLowerCase();
+    const tokens = tokenizeMeshMessage(message.slice(pos + 1));
+    if(messageType === 'sensor-update'){
+        for(let i = 0; i < tokens.length; i += 2){
+            result.push({
+                'clientID': clientID,
+                'messageType': messageType,
+                'key': tokens[i],
+                'value': i + 1 < tokens.length ? tokens[i + 1] : null
+            });
+        }
+    }else{
+        for(const token of tokens){
+            result.push({
+                'clientID': clientID,
+                'messageType': messageType,
+                'key': token,
+                'value': null
+            });
+        }
+    }
+    return result;
+}
+
+/**
+ * quote a Mesh token
+ * @param {string|number|null} token
+ * @returns {string} - quoted token with `""` for a quote
+ */
+function quoteMeshToken(token){
+    const text = token === null || token === undefined ? '' : String(token);
+    return '"' + text.replace(/"/g, '""') + '"';
+}
+
 /** */
 class jtMeshServer{
     constructor(){
@@ -66,45 +187,37 @@ class jtMeshServer{
                     socket.alive = false;
                 });
                 socket.on('data', data => {
-                    socket.inputBuffer = Buffer.concat([socket.inputBuffer, data], socket.inputBuffer.length + data.length);
-                    let loop = true;
-                    while(loop){
-                        if(socket.inputBuffer.length>=4){
-                            const len = socket.inputBuffer.readInt32BE();
-                            if(len > socket.inputBuffer.length - 4){
-                                logger.log('receive short packet:', len, data);
-                            } else {
-                                const message = socket.inputBuffer.toString(socket.encoding, 4, len + 4).trimEnd();
-                                socket.inputBuffer = socket.inputBuffer.slice(len + 4);
-                                const messages = this.parseMeshMessage(socket.clientID, message);
-
-                                // server side command recognizer
-                                messages.forEach( mes => {
-                                    if(mes.messageType == 'peer-name'){
-                                        if(mes.key == 'anonymous'){
-                                            socket.clientVer = 1.4;
-                                        }else{
-                                            socket.clientVer = parseInt(mes.key);
-                                        }
-                                    }
-                                });
-
-                                // broadcast a Mesh packet to clients
-                                /** @todo: please consider: send JSON stringified packet directly for jtS3H clients */
-                                const packet = this.composeMeshMessage(messages);
-
-                                for(let element of this._client){
-                                    if(element && element.clientID != socket.clientID && element.alive){
-                                        logger.log(`sent data to client #${element.clientID}`)
-                                        element.write(packet);
-                                    }
-                                }
-
-                                logger.log(`from client #${socket.clientID}`, packet);
-                            }
-                        }else{
-                            loop = false;
+                    const {messages, rest} = readMeshPackets(Buffer.concat([socket.inputBuffer, data]));
+                    socket.inputBuffer = rest;
+                    for(const message of messages){
+                        const meshData = this.parseMeshMessage(socket.clientID, message);
+                        if(!meshData.length){
+                            continue;
                         }
+
+                        // server side command recognizer
+                        meshData.forEach( mes => {
+                            if(mes.messageType == 'peer-name'){
+                                if(mes.key == 'anonymous'){
+                                    socket.clientVer = 1.4;
+                                }else{
+                                    socket.clientVer = parseInt(mes.key);
+                                }
+                            }
+                        });
+
+                        // broadcast a Mesh packet to clients
+                        /** @todo: please consider: send JSON stringified packet directly for jtS3H clients */
+                        const packet = this.composeMeshMessage(meshData);
+
+                        for(let element of this._client){
+                            if(element && element.clientID != socket.clientID && element.alive){
+                                logger.log(`sent data to client #${element.clientID}`)
+                                element.write(packet);
+                            }
+                        }
+
+                        logger.log(`from client #${socket.clientID}`, packet);
                     }
                 });
                 socket.on('close', () => {
@@ -123,70 +236,10 @@ class jtMeshServer{
      * parse Mesh message
      * @param {number} [clientID=-1] - who is this message from
      * @param {String} message - Mesh message
-     * @returns {MeshData[]} - Mesh message array
+     * @returns {MeshData[]} - Mesh message array, empty for an invalid message
      */
     parseMeshMessage(clientID = -1, message = null){
-        let result = [];
-        let pos = 0;
-        let key = null;
-        let value = '';
-        let inQuote = false;
-        let char = '';
-        if(message){
-            pos = message.indexOf(' ');
-            if(pos<0 || pos>32){
-                /** @todo what is `send-vars`? it looks indicate `loopback` */
-                logger.log('invalid Mesh message: no or too long message type.');
-                logger.log(message);
-                result = false;
-            } else {
-                const messageType = message.slice(0, pos++).toLowerCase();
-                const mes = message.split('');
-                while(pos<=message.length){
-                    if(pos<message.length){
-                        char = mes[pos++];
-                    } else {
-                        char = '';
-                        pos++;                        
-                    }
-                    if(char === '"'){
-                        if(inQuote){
-                            if(pos<message.length && mes[pos] === '"'){
-                                value += '"';
-                                pos++;
-                            } else {
-                                inQuote = false;
-                            }
-                        } else {
-                            inQuote = true;
-                        }
-                    } else if((char === ' ' || char === '') && !inQuote){
-                        if(value){
-                            if(!key){
-                                key = value;
-                                value = '';
-                            } 
-                            if((key && value) || char === ''){
-                                const mesh = {
-                                    'clientID': clientID,
-                                    'messageType': messageType,
-                                    'key': key,
-                                    'value': value 
-                                }
-                                result.push(mesh);
-                                key = null;
-                                value = '';
-                            }
-                        }
-                    } else {
-                        if(char !== '"'){
-                            value += char;
-                        }
-                    }
-                }
-            }
-        }
-        return result;
+        return parseMeshMessage(clientID, message);
     }
 
     /**
@@ -222,9 +275,10 @@ class jtMeshServer{
                     }
                     message = element.messageType;
                 }
-                message = `${message} "${element.key}"`
-                if(element.value){
-                    message = `${message} "${element.value}"`
+                message = `${message} ${quoteMeshToken(element.key)}`
+                // a sensor value is always sent, so that the pairs stay aligned
+                if(element.messageType === 'sensor-update' || (element.value !== null && element.value !== undefined && element.value !== '')){
+                    message = `${message} ${quoteMeshToken(element.value)}`
                 }
             }
             const strbuf = Buffer.from(message);
@@ -235,7 +289,7 @@ class jtMeshServer{
             result = Buffer.allocUnsafe(length);
             for(const element of messages){
                 result.writeInt32BE(element.length,pos);
-                result.write(message, pos + 4);
+                element.copy(result, pos + 4);
                 pos += element.length + 4;
             }
         }
@@ -247,5 +301,7 @@ const meshServer = new jtMeshServer();
 
 module.exports = {
     jtMeshServer,
-    meshServer
+    meshServer,
+    readMeshPackets,
+    parseMeshMessage
 }

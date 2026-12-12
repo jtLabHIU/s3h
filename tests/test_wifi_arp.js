@@ -153,6 +153,29 @@ test('the wait for the device is logged on changes and every 5 seconds', async t
     assert.ok(checks.every(args => /^\(\+\d+ ms\)$/.test(args[2])));
 });
 
+test('a PC without a Wi-Fi adapter reports it and is never disconnected', async t => {
+    const output = 'There is no wireless interface on the system.\r\n';
+    for (const [name, error, expected] of [
+        ['exit code 0', null, 'no Wi-Fi interface found'],
+        ['exit code 1', new Error('exit code 1'), output]
+    ]) {
+        await t.test(name, async t => {
+            const {wifi, shell, commands} = setup(t);
+            shell.execPromise = async command => {
+                commands.push(command);
+                return {error, stdout: output, stderr: ''};
+            };
+            delete wifi._queryIfaceState;
+            const state = await wifi._queryIfaceState();
+            assert.equal(state.success, false);
+            assert.equal(state.msg, expected);
+            wifi._deviceSSID = 'Tello';
+            assert.equal(await wifi.leaveDevice(), false);
+            assert.ok(!commands.some(command => /disconnect/.test(command)));
+        });
+    }
+});
+
 test('cached ARP entries cannot make an unreachable host connect successfully', async t => {
     const {wifi, elapsed} = setup(t, {pingResult: {alive: false}});
     const result = await wifi.connect({ssid: 'Tello', mac: '60:60:1f:d2:d5:55'}, '192.168.10.1');

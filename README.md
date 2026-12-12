@@ -166,7 +166,10 @@ with more than one adapter is not known. Recent Windows versions let `netsh`
 and WiFiManager read Wi-Fi information only if location access is allowed in
 the Windows privacy settings; keep it allowed. The behavior when it is denied
 has not been validated (the Wi-Fi state probably cannot be read, and connections
-fail).
+fail). On a PC without a usable Wi-Fi adapter, a Tello connection request fails
+with `Wi-Fi is not available:` and the reason, and exiting changes nothing; if
+the adapter works but finds no network, it fails with `no Wi-Fi network found`.
+Only simulated tests cover these cases.
 
 On Windows, DNS deregistration of the previous network can delay Tello IPv4
 readiness. Windows tries to update and remove this PC's DNS records on the DNS

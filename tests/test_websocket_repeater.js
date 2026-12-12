@@ -7,6 +7,7 @@ const test = require('node:test');
 const WebSocket = require('ws');
 
 const repeaterPath = require.resolve('../src/jtWebSockRepeater');
+const {readMeshPackets, parseMeshMessage} = require('../src/jtMesh');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function waitFor(predicate) {
@@ -36,7 +37,7 @@ async function createRepeater(t, overrides = {}, {runSequencer = false, ble = nu
         }),
         './jtShell': {jtShell: {}},
         './jtDebugConsole': {logger: {}},
-        './jtMesh': {meshServer: {}},
+        './jtMesh': {meshServer: {}, readMeshPackets, parseMeshMessage},
         './jtNetUtil': class {},
         net: {createConnection: () => meshSocket}
     };
@@ -95,6 +96,28 @@ async function createRepeater(t, overrides = {}, {runSequencer = false, ble = nu
     }
     return {repeater, server, logs, meshSocket, connect, isStopped: () => stopped};
 }
+
+test('Mesh messages split or joined by TCP reach the helper whole', async t => {
+    const {repeater, meshSocket, connect} = await createRepeater(t);
+    const client = await connect();
+    await repeater.connectToMesh({});
+    const packet = text => {
+        const body = Buffer.from(text);
+        const result = Buffer.alloc(4 + body.length);
+        result.writeInt32BE(body.length);
+        body.copy(result, 4);
+        return result;
+    };
+    const received = [];
+    client.on('message', message => received.push(JSON.parse(message)));
+    const joined = Buffer.concat([packet('sensor-update "a b" "1 2" "empty" ""'), packet('broadcast "go now"')]);
+    meshSocket.emit('data', joined.subarray(0, 10));
+    meshSocket.emit('data', joined.subarray(10));
+    await waitFor(() => received.length === 3);
+    assert.deepEqual(received.map(({message, key, value}) => [message, key, value]), [
+        ['sensor-update', 'a b', '1 2'], ['sensor-update', 'empty', ''], ['broadcast', 'go now', null]
+    ]);
+});
 
 test('Mesh start returns one network information snapshot', async t => {
     let lookups = 0;
@@ -310,7 +333,8 @@ test('the sequencer skips queued requests from a disconnected client and continu
 });
 
 async function createConnectionRepeater(t, {
-    reachable = true, bindError = false, realSockets = false, onPing = null, known = false, results = [], visible = true
+    reachable = true, bindError = false, realSockets = false, onPing = null, known = false, results = [], visible = true,
+    adapter = true, networks = 1
 } = {}) {
     const sockets = [];
     let connectCalls = 0;
@@ -318,14 +342,16 @@ async function createConnectionRepeater(t, {
     class WiFi {
         constructor() {
             this.event = new EventEmitter();
-            this.connectionState = {connected: true, network: {ssid: 'Internet', ip: null, host: null}};
+            this.connectionState = adapter
+                ? {success: true, connected: true, network: {ssid: 'Internet', ip: null, host: null}}
+                : {success: false, msg: 'no Wi-Fi interface found', connected: false, network: {ssid: null, ip: null, host: null}};
         }
         async refreshIfaceState() {}
         isConnectedToInfraAP() { return known; }
         async connectToInfraAP() { wifiCalls.push('infra'); }
         forgetUnusedInfraAP() { return !known; }
         async recallDevice(ssid) { return known ? {ssid, mac: '60:60:1f:d2:d5:55'} : null; }
-        async init() { wifiCalls.push('scan'); return 1; }
+        async init() { wifiCalls.push('scan'); return adapter ? networks : 0; }
         async lookup(ssid) { return visible ? {ssid, mac: '60:60:1f:d2:d5:55'} : false; }
         async connect(network, target, quick) {
             connectCalls++;
@@ -392,6 +418,21 @@ test('the last device is connected to without a scan, which is the fallback', as
             const {repeater, wifiCalls} = await createConnectionRepeater(t, options);
             assert.equal((await repeater.connect({result: false}, 'test')).result, success);
             assert.deepEqual(wifiCalls, expected);
+        });
+    }
+});
+
+test('a PC without a Wi-Fi adapter is told from one that finds no network', async t => {
+    for (const [name, options, expected] of [
+        ['no adapter', {adapter: false}, 'Wi-Fi is not available: no Wi-Fi interface found'],
+        ['no network', {networks: 0}, 'no Wi-Fi network found']
+    ]) {
+        await t.test(name, async t => {
+            const {repeater, wifiCalls} = await createConnectionRepeater(t, options);
+            const response = await repeater.connect({result: false}, 'test');
+            assert.equal(response.result, false);
+            assert.equal(response.message, expected);
+            assert.deepEqual(wifiCalls, ['scan']);
         });
     }
 });
