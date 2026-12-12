@@ -13,7 +13,7 @@ const arpOutput = [
     '  192.168.20.1             60-60-1f-d2-d5-55  動的'
 ].join('\r\n');
 
-function setup(t, {output = arpOutput, arpError = null, pingResult = {alive: true}} = {}) {
+function setup(t, {output = arpOutput, arpError = null, pingResult = {alive: true}, interfaces = null} = {}) {
     const originalExec = childProcess.exec;
     const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
     let arpCalls = 0;
@@ -60,6 +60,9 @@ function setup(t, {output = arpOutput, arpError = null, pingResult = {alive: tru
         './jtNetUtil': NetUtil,
         './jtDebugConsole': {logger: {log: (...args) => logs.push(args)}}
     };
+    if (interfaces) {
+        mocks.os = {networkInterfaces: () => interfaces(elapsed)};
+    }
     const shell = mocks['./jtShell'];
     const originalLoad = Module._load;
     Module._load = function(request, parent, ...args) {
@@ -124,6 +127,30 @@ test('one connection waits for delayed host readiness and leaves scan results un
             assert.equal(network.host, null);
         });
     }
+});
+
+test('the wait for the device is logged on changes and every 5 seconds', async t => {
+    const wifi = {internal: false, family: 'IPv4'};
+    const {wifi: manager, logs} = setup(t, {
+        output: '',
+        pingResult: ms => ({alive: ms >= 20000}),
+        interfaces: ms => ({
+            'Loopback Pseudo-Interface 1': [{internal: true, family: 'IPv4', address: '127.0.0.1'}],
+            'Wi-Fi': ms < 12000 ? [] : [{...wifi, address: '192.168.10.2'}]
+        })
+    });
+    const result = await manager.connect({ssid: 'Tello', mac: '60:60:1f:d2:d5:55'}, '192.168.10.1');
+    assert.equal(result.success, true);
+    const checks = logs.filter(args => args[0].startsWith('jtWiFi:host check'));
+    const states = checks.map(args => args[1]);
+    const noAddress = 'local IPv4: none, ARP: none, ping 192.168.10.1: no answer';
+    const address = 'local IPv4: Wi-Fi 192.168.10.2, ARP: none, ping 192.168.10.1: no answer';
+    // the first attempt, the periodic lines, the new address and the answer
+    assert.equal(states[0], noAddress);
+    assert.ok(states.includes(address));
+    assert.equal(states.at(-1), 'local IPv4: Wi-Fi 192.168.10.2, ARP: none, ping 192.168.10.1: alive');
+    assert.ok(checks.length < 12, `logged ${checks.length} of about 17 attempts`);
+    assert.ok(checks.every(args => /^\(\+\d+ ms\)$/.test(args[2])));
 });
 
 test('cached ARP entries cannot make an unreachable host connect successfully', async t => {
@@ -390,12 +417,12 @@ test('the network to return to is decided at each connection', async t => {
 test('a disconnection tells whether the device network was lost', async t => {
     const {wifi, state} = await connectDevice(t, 'Internet');
     const lost = [];
-    wifi.event.on('disconnected', fromDevice => lost.push(fromDevice));
+    wifi.event.on('disconnected', (fromDevice, ssid) => lost.push([fromDevice, ssid]));
     for (const ssid of ['Internet', null]) {
         Object.assign(state, {ssid, connection: ssid ? 'connected' : 'disconnected'});
         await wifi.refreshIfaceState();
     }
-    assert.deepEqual(lost, [true, false]);
+    assert.deepEqual(lost, [[true, tello.ssid], [false, 'Internet']]);
 });
 
 test('only consecutive state query failures or a confirmed loss end a connection', async t => {

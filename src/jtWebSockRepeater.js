@@ -332,8 +332,9 @@ class jtWebSockRepeater{
             });
         }
 
-        this._wifi.event.on('disconnected', fromDevice => {
-            this.log('WiFi disconnected.');
+        this._wifi.event.on('disconnected', (fromDevice, ssid) => {
+            // also emitted when a connection to Tello leaves the previous network
+            this.log('WiFi left the network:', ssid || '(unknown)');
             this._deviceCleanup = this._closeDeviceConnection().then(async success => {
                 if(fromDevice && this._useInfraAP && !this._connecting && !this._watchdogTerminater &&
                     !this._wifi.connectionState.connected){

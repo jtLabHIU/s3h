@@ -14,6 +14,7 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const arp = require('@network-utils/arp-lookup');
 const shell = require('./jtShell');
@@ -35,6 +36,8 @@ const confirmTries = 30;
 const connectTimeout = 20000;
 const quickConnectTimeout = 10000;
 const hostConfirmTimeout = 45000;
+/** interval of the progress log while waiting for the device to answer */
+const hostProgressInterval = 5000;
 /** consecutive failures of a state query regarded as a disconnection */
 const maxQueryFailures = 3;
 
@@ -466,9 +469,10 @@ class jtWiFi{
                 this._ifaceState.connected = connected;
 
                 if(previousConnected && (ssidChanged || !connected)){
-                    // tell whether the lost network is the device which this module connected to
+                    // tell whether the lost network is the device which this module connected to,
+                    // and which network it was
                     this.event.emit('disconnected',
-                        Boolean(previousSSID) && previousSSID === this._deviceSSID);
+                        Boolean(previousSSID) && previousSSID === this._deviceSSID, previousSSID);
                 }
                 if(connected && (ssidChanged || !previousConnected)){
                     this.event.emit('connected');
@@ -696,12 +700,14 @@ class jtWiFi{
             const mac = network.mac.toLowerCase().replace(/-/g, ':');
             const probe = new NetUtil();
             const deadline = Date.now() + hostConfirmTimeout;
+            const progress = {attempts: 0, last: null, loggedAt: 0};
             while(Date.now() < deadline){
                 // Check the Wi-Fi state during the ping, so that a retry does not take longer.
                 const [{entry, ip, alive}] = await Promise.all([
                     this._probeDevice(probe, mac, target),
                     this.refreshIfaceState()
                 ]);
+                this._logHostProgress(progress, startedAt, {entry, ip, alive});
                 if(!this.connectionState.connected || this.connectionState.network.ssid !== network.ssid){
                     return {success: false, msg: 'target Wi-Fi disconnected during host confirmation'};
                 }
@@ -740,6 +746,50 @@ class jtWiFi{
             this.stop();
             return {success: false, msg: 'WiFi connection or host lookup failed'};
         }
+    }
+
+    /**
+     * log how the device is answering while the connection is confirmed
+     *  - only changes and a periodic line are logged, so that the wait can be traced
+     *    without flooding the console (for example, a late IPv4 address of this PC)
+     * @param {object} progress - {attempts, last, loggedAt} kept during one confirmation
+     * @param {number} startedAt - start time of the connection
+     * @param {object} probe - {entry, ip, alive} from _probeDevice()
+     */
+    _logHostProgress(progress, startedAt, {entry, ip, alive}){
+        progress.attempts++;
+        const elapsed = Date.now() - startedAt;
+        const state = [
+            'local IPv4: ' + (this._localIPv4().join(', ') || 'none'),
+            'ARP: ' + (entry ? entry.ip : 'none'),
+            'ping ' + ip + ': ' + (alive ? 'alive' : 'no answer')
+        ].join(', ');
+        if(state !== progress.last || alive || elapsed - progress.loggedAt >= hostProgressInterval){
+            logger.log('jtWiFi:host check #' + progress.attempts, state, `(+${elapsed} ms)`);
+            progress.last = state;
+            progress.loggedAt = elapsed;
+        }
+    }
+
+    /**
+     * IPv4 addresses of this PC except loopback
+     * @returns {string[]} - "interface address" pairs
+     */
+    _localIPv4(){
+        const result = [];
+        try{
+            const interfaces = os.networkInterfaces();
+            for(const name in interfaces){
+                for(const param of interfaces[name]){
+                    if(!param.internal && (param.family === 'IPv4' || param.family === 4)){
+                        result.push(name + ' ' + param.address);
+                    }
+                }
+            }
+        }catch(e){
+            result.push('unknown');
+        }
+        return result;
     }
 
     /**
@@ -785,7 +835,7 @@ class jtWiFi{
                 await sleep(confirmInterval);
             }
             await this.refreshIfaceState();
-            logger.log('WiFi disconnected.');
+            logger.log('jtWiFi:disconnect:', result.msg);
         }catch(e){
             if(this._debug){
                 logger.log('disconnect error:', e);

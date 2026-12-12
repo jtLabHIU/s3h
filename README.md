@@ -158,9 +158,26 @@ the network. Connecting again to the same Tello skips the scan, which takes
 seconds, and scans only if it fails.
 
 On Windows, DNS deregistration of the previous network can delay Tello IPv4
-readiness. In local comparison tests, disabling "Register this connection's
-addresses in DNS" in the Wi-Fi adapter's IPv4 advanced DNS settings eliminated
-the observed deregistration timeouts. This is an adapter-wide setting and may
+readiness. Windows tries to update and remove this PC's DNS records on the DNS
+servers of the previous network, and gives this PC an address on the Tello
+network only after those tries end. A try ends at once if there is no route to
+the server, but waits for a timeout of about 12 seconds if the request goes out
+and is never answered. After an iPhone hotspot with a wired LAN also connected,
+the tries to its DNS servers (an IPv4 address, probably routed through the wired
+LAN, and an IPv6 link-local address) timed out, and Tello answered 26 to 38
+seconds after the connection; without the wired LAN, it answered in 9 to 12
+seconds (two tries). From a campus Wi-Fi network, the tries usually failed at
+once, though a single timeout (about 15 seconds) was also seen. The System event
+log shows them as DNS Client events 8015 and 8033 (timeouts) or 8020 and 8038.
+While waiting, jtS3H logs `jtWiFi:host check` lines with the IPv4 addresses of
+this PC, the ARP entry and the ping result, when one of them changes and every
+5 seconds: the address of the previous network may stay on the Wi-Fi adapter,
+or an automatic private address (169.254.x.x) may appear, until an address on
+the Tello network appears at the end of the wait. `WiFi left the network` is
+logged when the Wi-Fi adapter leaves a network, including the previous network
+when Tello is connected. In local comparison tests, disabling "Register this
+connection's addresses in DNS" in the Wi-Fi adapter's IPv4 advanced DNS settings
+eliminated the observed deregistration timeouts. This is an adapter-wide setting and may
 affect name-based access to this PC, especially on managed networks. Change it
 manually only if appropriate for the environment; jtS3H does not toggle it.
 
