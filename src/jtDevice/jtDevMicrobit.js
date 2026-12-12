@@ -975,7 +975,7 @@ class jtDevMicrobit{
                     else console.log(`Scanning for ${this._targetName}`);
                 });
             } else {
-                this._fail(new Error("BLE adapter did not reach poweredOn within 5 seconds."));
+                this._fail(new Error(`BLE adapter did not reach poweredOn within 5 seconds: ${noble.state}`));
             }
         })
         .catch(error => this._fail(error));

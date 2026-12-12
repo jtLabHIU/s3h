@@ -236,6 +236,14 @@ service discovery and subscribes to every notifiable characteristic before
 reporting success, so that no subscription is in flight when a later write
 stalls the device.
 
+If Bluetooth is off, `scan` and `connect` fail after about 5 seconds with the
+adapter state (for example `poweredOff`). Turning Bluetooth off while connected
+reports a disconnect at once. After Bluetooth is turned off and on again, noble
+could no longer finish connecting and kept holding the micro:bit, which then
+stopped advertising until jtS3H was restarted; so the host process now ends when
+an adapter that has been on is turned off, and a fresh one is started about a
+second later. Turn Bluetooth on again and connect; jtS3H need not be restarted.
+
 Requests use target `microbit` and are not queued behind Tello commands.
 GATT values are relayed as hex strings and decoded by the client:
 

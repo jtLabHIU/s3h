@@ -30,11 +30,17 @@ class jtDevBLE{
      * @param {function(object)} options.send - posts a message to the main process
      * @param {function(): object} [options.loadNoble] - returns the noble module
      * @param {function(): Function} [options.loadMicrobit] - returns the jtDevMicrobit class
+     * @param {function(number)} [options.exit] - ends this process
      */
-    constructor({send, loadNoble, loadMicrobit}){
+    constructor({send, loadNoble, loadMicrobit, exit}){
         this._send = send;
-        this._loadNoble = loadNoble || (() => require('@abandonware/noble'));
+        this._requireNoble = loadNoble || (() => require('@abandonware/noble'));
         this._loadMicrobit = loadMicrobit || (() => require('./jtDevMicrobit'));
+        this._exit = exit || (code => process.exit(code));
+        // noble whose adapter state is watched, and whether its adapter has been powered on
+        this._watchedNoble = null;
+        this._adapterWasOn = false;
+        this._exiting = false;
         this._client = null;
         this._name = null;
         this._busy = null;
@@ -68,6 +74,38 @@ class jtDevBLE{
     }
 
     // Scanning and connecting both drive the adapter, so run only one at a time.
+    /**
+     * load noble and watch its adapter state once
+     * @returns {object} noble
+     */
+    _loadNoble(){
+        const noble = this._requireNoble();
+        if (this._watchedNoble !== noble) {
+            this._watchedNoble = noble;
+            this._adapterWasOn = noble.state === 'poweredOn';
+            noble.on('stateChange', state => this._onAdapterState(state));
+        }
+        return noble;
+    }
+
+    /**
+     * After the adapter is turned off and on again, noble on Windows can no longer finish
+     * connecting, and the failed attempt keeps holding the micro:bit, which then stops
+     * advertising until this process ends. So end this process when an adapter that has
+     * been powered on leaves that state; the host starts a fresh one with a new noble.
+     * An adapter that is off from the start does not end it, to avoid restarting in a loop.
+     * @param {string} state
+     */
+    _onAdapterState(state){
+        if (state === 'poweredOn') {
+            this._adapterWasOn = true;
+        } else if (state !== 'unknown' && this._adapterWasOn && !this._exiting) {
+            this._exiting = true;
+            console.log(`Bluetooth adapter state: ${state}; restarting the Bluetooth host`);
+            this._exit(0);
+        }
+    }
+
     async _exclusive(label, task){
         if (this._busy) throw new Error(`Bluetooth is busy: ${this._busy}`);
         this._busy = label;
@@ -131,6 +169,7 @@ class jtDevBLE{
         }
         if (this._client) throw new Error(`Already connected: ${this._name}`);
         return this._exclusive('connect', async () => {
+            this._loadNoble();
             const Microbit = this._loadMicrobit();
             const client = new Microbit(name);
             client.onNotification = (characteristic, data) => {

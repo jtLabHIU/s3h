@@ -373,3 +373,11 @@ test('unexpected disconnect calls onDisconnect once', () => {
     peripheral.emit('disconnect');
     assert.deepEqual(reasons, ['micro:bit disconnected.']);
 });
+
+test('a connection with the adapter off fails with the adapter state', async () => {
+    const {Microbit, noble} = load();
+    noble.state = 'poweredOff';
+    const client = new Microbit('BBC micro:bit [test]');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(client._error.message, /within 5 seconds: poweredOff/);
+});

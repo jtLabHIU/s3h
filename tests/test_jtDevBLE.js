@@ -49,18 +49,20 @@ function fakeMicrobit(behavior = {}) {
     return {FakeMicrobit, instances};
 }
 
-function createHost(behavior) {
+function createHost(behavior, {state = 'poweredOn'} = {}) {
     const sent = [];
+    const exits = [];
     const {FakeMicrobit, instances} = fakeMicrobit(behavior);
     const noble = new EventEmitter();
-    noble.state = 'poweredOn';
+    noble.state = state;
     noble._bindings = new (class NobleWinrt {})();
     const host = new BLE({
         send: message => sent.push(message),
         loadNoble: () => noble,
-        loadMicrobit: () => FakeMicrobit
+        loadMicrobit: () => FakeMicrobit,
+        exit: code => exits.push(code)
     });
-    return {host, sent, instances, noble};
+    return {host, sent, instances, noble, exits};
 }
 
 test('connect waits for full discovery and subscribes every notifiable characteristic before succeeding', async () => {
@@ -180,4 +182,32 @@ test('scan reports micro:bit names only', async () => {
 test('probeNoble reports the binding without scanning', () => {
     const {host} = createHost();
     assert.deepEqual(host.probeNoble(), {loaded: true, binding: 'NobleWinrt'});
+});
+
+test('the process ends once when a powered-on adapter is turned off', () => {
+    const {host, noble, exits} = createHost();
+    host.probeNoble();
+    noble.state = 'poweredOff';
+    noble.emit('stateChange', 'poweredOff');
+    noble.emit('stateChange', 'poweredOff');
+    assert.deepEqual(exits, [0]);
+});
+
+test('an adapter that is off from the start does not end the process until it has been on', () => {
+    const {host, noble, exits} = createHost({}, {state: 'unknown'});
+    host.probeNoble();
+    noble.emit('stateChange', 'poweredOff');
+    noble.emit('stateChange', 'unknown');
+    assert.deepEqual(exits, []);
+    noble.emit('stateChange', 'poweredOn');
+    noble.emit('stateChange', 'unsupported');
+    assert.deepEqual(exits, [0]);
+});
+
+test('noble is watched once even when it is loaded many times', async () => {
+    const {host, noble} = createHost();
+    host.probeNoble();
+    await host.handle({id: 1, type: 'connect', params: {name: NAME}});
+    host.probeNoble();
+    assert.equal(noble.listenerCount('stateChange'), 1);
 });
