@@ -82,6 +82,13 @@ const QUERY_TIMEOUT = 3000;
 const QUEUED_NOTIFICATIONS = ['microbitEvent'];
 /** the queue keeps the latest 64 events of 4 bytes */
 const MAX_QUEUED_HEX = 64 * 8;
+/** a UART write carries up to 20 bytes */
+const UART_CHUNK = 20;
+/** the micro:bit (UART) program replies after a command finishes, such as a scrolled text, a melody
+ *  or the compass calibration */
+const UART_TIMEOUT = 180000;
+/** the queue keeps the latest 64 events of the micro:bit (UART) program */
+const MAX_UART_EVENTS = 64;
 
 /**
  * get how long to wait for the reply to a Tello command
@@ -338,9 +345,14 @@ class jtWebSockRepeater{
         /** latest notification of each micro:bit characteristic as hex
          *  @type {Map<string, string>} _microbitNotified */
         this._microbitNotified = new Map();
+        /** lines of the jtScratch micro:bit (UART) program: the partial line, the requests waiting
+         *  for their replies by ID, the queued events and the write in progress */
+        this._uart = {text: '', waiting: new Map(), events: [], nextID: 1, writing: Promise.resolve()};
         if(this._ble){
             this._ble.on('notification', message => {
-                if(QUEUED_NOTIFICATIONS.includes(message.characteristic)){
+                if(message.characteristic === 'uartTx'){
+                    this._receiveUart(message.hex);
+                }else if(QUEUED_NOTIFICATIONS.includes(message.characteristic)){
                     // Events must not be lost between polls: keep the latest ones in order.
                     const queued = (this._microbitNotified.get(message.characteristic) || '') + message.hex;
                     this._microbitNotified.set(message.characteristic, queued.slice(-MAX_QUEUED_HEX));
@@ -351,6 +363,7 @@ class jtWebSockRepeater{
             this._ble.on('disconnected', message => {
                 this.log('micro:bit disconnected:', message.name, message.reason);
                 this._microbitNotified.clear();
+                this._resetUart(new Error(message.reason || 'micro:bit disconnected.'));
             });
         }
 
@@ -677,7 +690,8 @@ class jtWebSockRepeater{
     isPollingRequest(request){
         return request.type == 'status' || request.target == 'microbit' &&
             (request.command == 'status' || request.command.startsWith('notified ') ||
-                request.command.startsWith('read '));
+                request.command.startsWith('read ') || request.command.startsWith('uartread ') ||
+                request.command == 'uartevents');
     }
 
     /**
@@ -1012,6 +1026,83 @@ class jtWebSockRepeater{
     }
 
     /**
+     * collect the lines sent by the micro:bit (UART) program: "<ID> <reply>" answers a request
+     * and "!<event>" is queued for the client
+     * @param {string} hex
+     */
+    _receiveUart(hex){
+        const uart = this._uart;
+        uart.text += Buffer.from(hex, 'hex').toString('latin1');
+        const lines = uart.text.split('\n');
+        uart.text = lines.pop();
+        for(const raw of lines){
+            const line = raw.replace(/\r$/, '');
+            if(line.startsWith('!')){
+                uart.events.push(line.slice(1));
+                if(uart.events.length > MAX_UART_EVENTS) uart.events.shift();
+                continue;
+            }
+            const space = line.indexOf(' ');
+            const id = space < 0 ? line : line.slice(0, space);
+            const waiter = uart.waiting.get(id);
+            if(waiter) waiter.resolve(space < 0 ? '' : line.slice(space + 1));
+        }
+    }
+
+    /**
+     * fail the requests waiting for the micro:bit (UART) program and forget its lines
+     * @param {Error} error
+     */
+    _resetUart(error){
+        const uart = this._uart;
+        for(const waiter of [...uart.waiting.values()]) waiter.reject(error);
+        uart.waiting.clear();
+        uart.text = '';
+        uart.events = [];
+    }
+
+    /**
+     * send one command line to the micro:bit (UART) program and wait for its reply;
+     * lines are written one after another in 20-byte pieces so that they never mix
+     * @param {string} body command and arguments, without the ID
+     * @returns {Promise<string>} the reply; a reply starting with '?' is an error
+     */
+    async _uartRequest(body){
+        if(!body || /[\r\n]/.test(body)) throw new Error('A UART command must be one line.');
+        const uart = this._uart;
+        const id = String(uart.nextID);
+        uart.nextID = uart.nextID >= 9999 ? 1 : uart.nextID + 1;
+        const reply = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+                uart.waiting.delete(id);
+                reject(new Error(`micro:bit (UART) did not reply: ${body}`));
+            }, UART_TIMEOUT);
+            const done = action => value => {
+                clearTimeout(timer);
+                uart.waiting.delete(id);
+                action(value);
+            };
+            uart.waiting.set(id, {resolve: done(resolve), reject: done(reject)});
+        });
+        const data = Buffer.from(`${id} ${body}\n`, 'latin1');
+        const write = uart.writing.then(async () => {
+            for(let offset = 0; offset < data.length; offset += UART_CHUNK){
+                await this._ble.write('uartRx', data.subarray(offset, offset + UART_CHUNK).toString('hex'));
+            }
+        });
+        uart.writing = write.catch(() => {});
+        try{
+            await write;
+        }catch(error){
+            const waiter = uart.waiting.get(id);
+            if(waiter) waiter.reject(error);
+        }
+        const value = await reply;
+        if(value.startsWith('?')) throw new Error(value.slice(1) || 'micro:bit (UART) refused the command.');
+        return value;
+    }
+
+    /**
      * micro:bit commands; GATT values are relayed as hex strings and decoded by the client
      * - scan [seconds]                -> JSON array of advertisement names
      * - connect <advertisement name>  -> JSON {name, subscribed}
@@ -1023,6 +1114,9 @@ class jtWebSockRepeater{
      *                                    for microbitEvent, every event queued since the last
      *                                    request (4 bytes each), which are then cleared
      * - forget <characteristic>       -> clears the cached notification ('OK')
+     * - uart <command>                -> reply of the jtScratch micro:bit (UART) program
+     * - uartread <command>            -> the same, not logged (for repeated sensor reads)
+     * - uartevents                    -> JSON array of the program's events since the last request
      * @param {WSRPacket} req
      */
     async execMicrobitCommand(req){
@@ -1047,12 +1141,14 @@ class jtWebSockRepeater{
                 response.message = JSON.stringify(result.names);
             }else if(command == 'connect'){
                 this._microbitNotified.clear();
+                this._resetUart(new Error('micro:bit reconnected.'));
                 const result = await this._ble.connect(argument);
                 response.result = true;
                 response.message = JSON.stringify(result);
             }else if(command == 'disconnect'){
                 const result = await this._ble.disconnect();
                 this._microbitNotified.clear();
+                this._resetUart(new Error('micro:bit is not connected.'));
                 response.result = true;
                 response.message = result.disconnected ? 'disconnected' : 'not connected';
             }else if(command == 'status'){
@@ -1075,6 +1171,13 @@ class jtWebSockRepeater{
                 response.result = true;
                 response.message = this._microbitNotified.get(argument) || '';
                 if(QUEUED_NOTIFICATIONS.includes(argument)) this._microbitNotified.delete(argument);
+            }else if(command == 'uart' || command == 'uartread'){
+                response.message = await this._uartRequest(argument);
+                response.result = true;
+            }else if(command == 'uartevents'){
+                response.result = true;
+                response.message = JSON.stringify(this._uart.events);
+                this._uart.events = [];
             }else if(command == 'forget'){
                 // Lets a client tell a new notification from an identical earlier one.
                 this._microbitNotified.delete(argument);

@@ -328,6 +328,26 @@ test('service discovery completes only after every known service reports its cha
         ['micro:bit connected; discovering services.', 'service discovery complete: 1 services, 1 characteristics']);
 });
 
+test('the UART service is discovered as uartTx and uartRx', () => {
+    const {Microbit, noble} = load();
+    const client = clientOf(Microbit);
+    client._targetName = 'BBC micro:bit [test]';
+    const uart = Microbit.GATT_PROFILE.microbit.uart;
+    assert.deepEqual(Object.keys(uart.characteristics), ['uartTx', 'uartRx']);
+    const tx = {uuid: '6e400002b5a3f393e0a9e50e24dcca9e', properties: ['indicate']};
+    const rx = {uuid: '6e400003b5a3f393e0a9e50e24dcca9e', properties: ['write', 'writeWithoutResponse']};
+    const service = {uuid: uart.uuid.toLowerCase(), discoverCharacteristics: (_uuids, callback) => callback(null, [tx, rx])};
+    const peripheral = new EventEmitter();
+    peripheral.advertisement = {localName: client._targetName};
+    peripheral.connect = callback => callback(null);
+    peripheral.discoverServices = (_uuids, callback) => callback(null, [service]);
+    noble.stopScanning = callback => callback(null);
+    client._onDiscover(peripheral);
+    assert.equal(client._characteristics.uartTx, tx);
+    assert.equal(client._characteristics.uartRx, rx);
+    assert.deepEqual([...client.notifiableCharacteristics()], ['uartTx']);
+});
+
 test('waiting with no required characteristic waits for the whole discovery', async () => {
     const {Microbit} = load();
     const client = clientOf(Microbit);

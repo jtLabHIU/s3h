@@ -240,8 +240,8 @@ ends: pending micro:bit requests fail, a disconnect is reported, and the host
 process is restarted after a delay. Tello, Mesh and the WebSocket server keep
 running. The host connects to one micro:bit at a time, waits for the whole
 service discovery and subscribes to the characteristics whose notifications
-are used (`buttonAState`, `buttonBState`, `magnetometerCalibration` and
-`microbitEvent`, when present) before reporting success, so that no subscription is in flight when a
+are used (`buttonAState`, `buttonBState`, `magnetometerCalibration`,
+`microbitEvent` and `uartTx`, when present) before reporting success, so that no subscription is in flight when a
 later write stalls the device. The magnetometer data and bearing, notified
 every 20 ms by default (about 100 notifications a second together), are not
 subscribed; read them instead. `microbitEvent` notifies only the events that a
@@ -310,6 +310,25 @@ Bluetooth and are scaled to 0-1023. The pin blocks offer the edge pins that the
 LED matrix and the buttons do not use (P0, P1, P2, P8, P12-P16). Events use
 `control.raiseEvent(id, value)` and `control.onEvent(id, 0, handler)` on the
 micro:bit; the extension asks for the events of its event hats.
+
+The Scratch extension **micro:bit (UART)** needs the jtScratch micro:bit (UART)
+program on the micro:bit instead of the user's own program; see
+[microbit/jtscratch-uart](microbit/jtscratch-uart/README.md) for making its hex
+file and for the protocol. It offers the MakeCode functions that the standard
+services lack (light level, sound level and logo on a V2, music and sound
+expressions, LED brightness, the 3g/6g/8g gestures, pin pulls and touches) and
+answers a block when the micro:bit has finished it. jtS3H numbers each command,
+writes it to `uartRx` in 20-byte pieces one line after another, and matches the
+reply on `uartTx` by its number:
+
+| Command | Reply message |
+|---|---|
+| `uart <command>` | the program's reply; an error if it starts with `?` |
+| `uartread <command>` | the same, not logged (for repeated sensor reads) |
+| `uartevents` | JSON array of the program's events (`b A`, `g shake`, ...) since the last request, up to the latest 64 |
+
+A reply is awaited for up to 180 seconds, long enough for a scrolled text, a
+melody or the compass calibration.
 
 With **No Pairing Required**, anyone nearby with a Bluetooth LE app can connect
 to a micro:bit, read its buttons and write to its LEDs. Only sensor values and

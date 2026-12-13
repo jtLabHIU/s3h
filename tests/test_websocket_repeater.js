@@ -817,6 +817,70 @@ test('micro:bit events are queued in order and handed over once', async t => {
     assert.equal(queued.slice(-8), (69).toString(16).padStart(8, '0'));
 });
 
+// Answer each UART line written by s3h as the micro:bit (UART) program would, in pieces of up to 20 bytes.
+function answerUart(ble, answer) {
+    let written = '';
+    ble.write = async (characteristic, hex) => {
+        ble.calls.push(['write', characteristic, hex]);
+        written += Buffer.from(hex, 'hex').toString('latin1');
+        let end;
+        while ((end = written.indexOf('\n')) >= 0) {
+            const line = written.slice(0, end);
+            written = written.slice(end + 1);
+            const space = line.indexOf(' ');
+            const reply = `${line.slice(0, space)} ${answer(line.slice(space + 1))}\n`;
+            setImmediate(() => {
+                for (let offset = 0; offset < reply.length; offset += 20) {
+                    ble.emit('notification', {name: 'x', characteristic: 'uartTx',
+                        hex: Buffer.from(reply.slice(offset, offset + 20), 'latin1').toString('hex')});
+                }
+            });
+        }
+        return {written: hex.length / 2};
+    };
+}
+
+test('UART commands are written in 20-byte pieces and answered by ID', async t => {
+    const ble = createBle();
+    answerUart(ble, body => (body === 'oops' ? '?unknown command' : `got ${body}`));
+    const {repeater} = await createRepeater(t, {}, {ble});
+    const run = async command => {
+        const response = await repeater.execMicrobitCommand({command});
+        return [response.result, response.message];
+    };
+    const long = 't Hello, micro:bit from Scratch';
+    const [first, second] = await Promise.all([run(`uart ${long}`), run('uartread ac x')]);
+    assert.deepEqual(first, [true, `got ${long}`]);
+    assert.deepEqual(second, [true, 'got ac x']);
+    const writes = ble.calls.filter(call => call[0] === 'write');
+    assert.ok(writes.every(call => call[1] === 'uartRx' && call[2].length <= 40));
+    const text = writes.map(call => Buffer.from(call[2], 'hex').toString('latin1')).join('');
+    assert.equal(text, `1 ${long}\n2 ac x\n`, 'lines are written whole, one after another');
+    assert.deepEqual(await run('uart oops'), [false, 'unknown command']);
+    assert.deepEqual(await run('uart two\nlines'), [false, 'A UART command must be one line.']);
+});
+
+test('UART events are queued and handed over once; a disconnect fails waiting commands', async t => {
+    const ble = createBle();
+    const {repeater} = await createRepeater(t, {}, {ble});
+    const events = async () => JSON.parse((await repeater.execMicrobitCommand({command: 'uartevents'})).message);
+    const hex = text => Buffer.from(text, 'latin1').toString('hex');
+    ble.emit('notification', {name: 'x', characteristic: 'uartTx', hex: hex('!b A\n!g sh')});
+    ble.emit('notification', {name: 'x', characteristic: 'uartTx', hex: hex('ake\n')});
+    assert.deepEqual(await events(), ['b A', 'g shake']);
+    assert.deepEqual(await events(), []);
+
+    const pending = repeater.execMicrobitCommand({command: 'uart t long text'});
+    await new Promise(resolve => setImmediate(resolve));
+    ble.emit('disconnected', {name: 'x', reason: 'micro:bit disconnected.'});
+    const response = await pending;
+    assert.equal(response.result, false);
+    assert.equal(response.message, 'micro:bit disconnected.');
+    assert.equal(repeater.isPollingRequest({target: 'microbit', command: 'uartread ac x'}), true);
+    assert.equal(repeater.isPollingRequest({target: 'microbit', command: 'uartevents'}), true);
+    assert.equal(repeater.isPollingRequest({target: 'microbit', command: 'uart t Hi'}), false);
+});
+
 test('micro:bit polling requests are answered without flooding the log', async t => {
     const ble = createBle();
     const {connect, logs} = await createRepeater(t, {}, {ble});

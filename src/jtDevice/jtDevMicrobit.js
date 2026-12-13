@@ -907,12 +907,14 @@ const _GATT_PROFILE = {
                  * 1. UART TX Field : uint8[]
 
                  */
-                name: 'TX Characteristic',
-                uuid: '6E400002B5A3F393E0A9E50E24DCCA9E',
-                requirement: 'mandatory',
-                'indicate': 'mandatory',
-                fields: {
-                    'uartTx': 'uint8[]'
+                'uartTx': {
+                    name: 'TX Characteristic',
+                    uuid: '6E400002B5A3F393E0A9E50E24DCCA9E',
+                    requirement: 'mandatory',
+                    'indicate': 'mandatory',
+                    fields: {
+                        'uartTx': 'uint8[]'
+                    }
                 },
                 /**
                  * RX Characteristic
@@ -924,13 +926,15 @@ const _GATT_PROFILE = {
                  * - Write/Write Without Response:
                  * 1. UART TX Field : uint8[]   - "TX" is maybe typo, "RX" is more correct
                  */
-                name: 'RX Characteristic',
-                uuid: '6E400003B5A3F393E0A9E50E24DCCA9E',
-                requirement: 'mandatory',
-                'write': 'mandatory',
-                'writeWithoutResponse': 'mandatory',
-                fields: {
-                    'uartRx': 'uint8[]'
+                'uartRx': {
+                    name: 'RX Characteristic',
+                    uuid: '6E400003B5A3F393E0A9E50E24DCCA9E',
+                    requirement: 'mandatory',
+                    'write': 'mandatory',
+                    'writeWithoutResponse': 'mandatory',
+                    fields: {
+                        'uartRx': 'uint8[]'
+                    }
                 }
             }
         }
