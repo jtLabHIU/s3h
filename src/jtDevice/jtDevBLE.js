@@ -22,9 +22,10 @@ const MICROBIT_NAME_PREFIX = 'BBC micro:bit';
 
 /**
  * characteristics whose notifications the clients use; the others, such as the
- * magnetometer data and bearing sent every 20 ms, are read when needed instead
+ * magnetometer data and bearing sent every 20 ms, are read when needed instead.
+ * microbitEvent notifies only the events that a client asks for (clientRequirements).
  */
-const SUBSCRIBED_CHARACTERISTICS = ['buttonAState', 'buttonBState', 'magnetometerCalibration'];
+const SUBSCRIBED_CHARACTERISTICS = ['buttonAState', 'buttonBState', 'magnetometerCalibration', 'microbitEvent'];
 
 /** error code that jtDevMicrobit gives when the micro:bit drops the link */
 const DISCONNECTED = 'MICROBIT_DISCONNECTED';

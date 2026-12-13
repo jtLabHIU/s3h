@@ -800,6 +800,23 @@ test('micro:bit notifications are cached until the device disconnects', async t 
     assert.equal(await notified(), '');
 });
 
+test('micro:bit events are queued in order and handed over once', async t => {
+    const ble = createBle();
+    const {repeater} = await createRepeater(t, {}, {ble});
+    const notified = async () => (await repeater.execMicrobitCommand({command: 'notified microbitEvent'})).message;
+    assert.equal(await notified(), '');
+    ble.emit('notification', {name: 'x', characteristic: 'microbitEvent', hex: '28230500'});
+    ble.emit('notification', {name: 'x', characteristic: 'microbitEvent', hex: '2923070028230600'});
+    assert.equal(await notified(), '282305002923070028230600');
+    assert.equal(await notified(), '');
+    for (let index = 0; index < 70; index++) {
+        ble.emit('notification', {name: 'x', characteristic: 'microbitEvent', hex: index.toString(16).padStart(8, '0')});
+    }
+    const queued = await notified();
+    assert.equal(queued.length, 64 * 8, 'only the latest 64 events are kept');
+    assert.equal(queued.slice(-8), (69).toString(16).padStart(8, '0'));
+});
+
 test('micro:bit polling requests are answered without flooding the log', async t => {
     const ble = createBle();
     const {connect, logs} = await createRepeater(t, {}, {ble});

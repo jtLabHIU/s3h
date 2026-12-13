@@ -240,11 +240,12 @@ ends: pending micro:bit requests fail, a disconnect is reported, and the host
 process is restarted after a delay. Tello, Mesh and the WebSocket server keep
 running. The host connects to one micro:bit at a time, waits for the whole
 service discovery and subscribes to the characteristics whose notifications
-are used (`buttonAState`, `buttonBState` and `magnetometerCalibration`, when
-present) before reporting success, so that no subscription is in flight when a
+are used (`buttonAState`, `buttonBState`, `magnetometerCalibration` and
+`microbitEvent`, when present) before reporting success, so that no subscription is in flight when a
 later write stalls the device. The magnetometer data and bearing, notified
 every 20 ms by default (about 100 notifications a second together), are not
-subscribed; read them instead.
+subscribed; read them instead. `microbitEvent` notifies only the events that a
+client asks for by writing `clientRequirements`.
 
 Connecting right after a disconnect (the Scratch connect block disconnects
 first) sometimes failed with `micro:bit disconnected.` during setup, about 1 in
@@ -271,7 +272,7 @@ GATT values are relayed as hex strings and decoded by the client:
 | `status` | JSON `{connected, name, host}` |
 | `read <characteristic>` | value as hex |
 | `write <characteristic> <hex>` | `OK` (write with response) |
-| `notified <characteristic>` | latest notification of a subscribed characteristic as hex, or empty before the first one |
+| `notified <characteristic>` | latest notification of a subscribed characteristic as hex, or empty before the first one; for `microbitEvent`, every event (4 bytes each) queued since the last request, up to the latest 64, which are then cleared |
 | `forget <characteristic>` | `OK`; clears the cached notification so that a repeated value can be detected |
 
 Characteristic names follow `GATT_PROFILE` in `src/jtDevice/jtDevMicrobit.js`
@@ -286,6 +287,29 @@ compass returns bearing `0` (V2) or an empty value (V1). Writing `1` to
 `magnetometerCalibration` starts calibration on a V2, but hangs a V1; calibrate
 a V1 on the device instead (for example with `input.calibrateCompass()`).
 Calibration is stored on the device and survives power cycles and reflashing.
+
+The Scratch extension **micro:bit (GATT)** works with the user's own MakeCode
+program and uses only the Bluetooth services that the program starts. Start the
+services for the blocks in use (MakeCode Bluetooth blocks):
+
+| Blocks | MakeCode Bluetooth service |
+|---|---|
+| Text, number, icon, arrow, LED, plot, bar graph, scroll interval | `bluetooth.startLEDService()` |
+| Buttons | `bluetooth.startButtonService()` |
+| Gestures, acceleration, rotation | `bluetooth.startAccelerometerService()` |
+| Bearing, magnetic force, compass calibration | `bluetooth.startMagnetometerService()` |
+| Temperature | `bluetooth.startTemperatureService()` |
+| Pins (digital, analog, servo) | `bluetooth.startIOPinService()` |
+| Events to and from the MakeCode program | none (always available) |
+
+Gestures are computed by the extension from the accelerometer data with the
+thresholds of the micro:bit runtime. The 3g, 6g and 8g gestures, light level,
+sound level, logo touch, music, LED brightness and radio have no standard
+Bluetooth service and are not offered. Analog pin values are 8-bit over
+Bluetooth and are scaled to 0-1023. The pin blocks offer the edge pins that the
+LED matrix and the buttons do not use (P0, P1, P2, P8, P12-P16). Events use
+`control.raiseEvent(id, value)` and `control.onEvent(id, 0, handler)` on the
+micro:bit; the extension asks for the events of its event hats.
 
 With **No Pairing Required**, anyone nearby with a Bluetooth LE app can connect
 to a micro:bit, read its buttons and write to its LEDs. Only sensor values and

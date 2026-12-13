@@ -78,6 +78,11 @@ const MOTION_TIMEOUT = 30000;
 const SETTING_TIMEOUT = 10000;
 const QUERY_TIMEOUT = 3000;
 
+/** micro:bit notifications that are queued instead of overwritten: each one is an event */
+const QUEUED_NOTIFICATIONS = ['microbitEvent'];
+/** the queue keeps the latest 64 events of 4 bytes */
+const MAX_QUEUED_HEX = 64 * 8;
+
 /**
  * get how long to wait for the reply to a Tello command
  * @param {string} command - Tello command
@@ -335,7 +340,13 @@ class jtWebSockRepeater{
         this._microbitNotified = new Map();
         if(this._ble){
             this._ble.on('notification', message => {
-                this._microbitNotified.set(message.characteristic, message.hex);
+                if(QUEUED_NOTIFICATIONS.includes(message.characteristic)){
+                    // Events must not be lost between polls: keep the latest ones in order.
+                    const queued = (this._microbitNotified.get(message.characteristic) || '') + message.hex;
+                    this._microbitNotified.set(message.characteristic, queued.slice(-MAX_QUEUED_HEX));
+                }else{
+                    this._microbitNotified.set(message.characteristic, message.hex);
+                }
             });
             this._ble.on('disconnected', message => {
                 this.log('micro:bit disconnected:', message.name, message.reason);
@@ -1008,7 +1019,9 @@ class jtWebSockRepeater{
      * - status                        -> JSON {connected, name, host}
      * - read <characteristic>         -> hex
      * - write <characteristic> <hex>  -> 'OK'
-     * - notified <characteristic>     -> latest notification as hex, or '' if none yet
+     * - notified <characteristic>     -> latest notification as hex, or '' if none yet;
+     *                                    for microbitEvent, every event queued since the last
+     *                                    request (4 bytes each), which are then cleared
      * - forget <characteristic>       -> clears the cached notification ('OK')
      * @param {WSRPacket} req
      */
@@ -1061,6 +1074,7 @@ class jtWebSockRepeater{
             }else if(command == 'notified'){
                 response.result = true;
                 response.message = this._microbitNotified.get(argument) || '';
+                if(QUEUED_NOTIFICATIONS.includes(argument)) this._microbitNotified.delete(argument);
             }else if(command == 'forget'){
                 // Lets a client tell a new notification from an identical earlier one.
                 this._microbitNotified.delete(argument);
