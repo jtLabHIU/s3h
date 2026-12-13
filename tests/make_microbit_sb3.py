@@ -64,6 +64,17 @@ def build():
         ("data_changevariableby", {"VALUE": number(1)}, {"VARIABLE": list(count_b)}),
     ])
 
+    # k tells whether the compass is calibrated, for two seconds
+    def say_calibrated(parent):
+        calibrated = b.reporter("jtv2microbit_isCompassCalibrated")
+        message = b.reporter("operator_join", {"STRING1": text("校正されている: "), "STRING2": slot(calibrated)})
+        say = b.add("looks_sayforsecs", {"MESSAGE": slot(message), "SECS": number(2)}, parent=parent)
+        b.adopt(message, calibrated)
+        b.adopt(say, message)
+        return say
+
+    b.script((320, 660), ("event_whenkeypressed", None, {"KEY_OPTION": ["k", None]}), [say_calibrated])
+
     # keys: c calibrates the compass, r resets the counters, d disconnects
     b.script((320, 330), ("event_whenkeypressed", None, {"KEY_OPTION": ["c", None]}),
              [("jtv2microbit_calibrateCompass",)])

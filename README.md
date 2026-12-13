@@ -99,8 +99,8 @@ For a manual micro:bit test, open `tests/jtV2microbit-test.sb3` with jtS3H
 running. The green flag asks for the micro:bit's five-letter name, connects,
 and shows the bearing and the last response; the `countA` and `countB`
 monitors count presses of buttons A and B, and the bearing monitor shows the
-compass. The `c` key calibrates the compass, `r` resets the counts and `d`
-disconnects. `python3 -I tests/make_microbit_sb3.py tests` regenerates it.
+compass. The `k` key tells whether the compass is calibrated, `c` calibrates
+it, `r` resets the counts and `d` disconnects. `python3 -I tests/make_microbit_sb3.py tests` regenerates it.
 
 Only the PC that hosts Mesh listens for connections, on TCP port 42001. Allow
 jtS3H in the Windows firewall on that PC, and also in the firewall of any
