@@ -21,6 +21,12 @@
 const MICROBIT_NAME_PREFIX = 'BBC micro:bit';
 
 /**
+ * characteristics whose notifications the clients use; the others, such as the
+ * magnetometer data and bearing sent every 20 ms, are read when needed instead
+ */
+const SUBSCRIBED_CHARACTERISTICS = ['buttonAState', 'buttonBState', 'magnetometerCalibration'];
+
+/**
  * BLE host: owns at most one micro:bit connection.
  * The transport is injected so that the logic can be tested without Electron.
  */
@@ -186,7 +192,8 @@ class jtDevBLE{
             try {
                 await client.waitReady(timeoutMs, []);
                 const subscribed = [];
-                for (const characteristic of client.notifiableCharacteristics()) {
+                const notifiable = client.notifiableCharacteristics();
+                for (const characteristic of SUBSCRIBED_CHARACTERISTICS.filter(name => notifiable.includes(name))) {
                     await client.subscribe(characteristic);
                     subscribed.push(characteristic);
                 }

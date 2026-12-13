@@ -95,6 +95,13 @@ broadcast and the variable through the jtMesh sensor reporter. The `h` (host)
 and `j` (peer) keys host or join again, and `s` stops hosting or leaves Mesh.
 `python3 -I tests/make_mesh_sb3.py tests` regenerates both projects.
 
+For a manual micro:bit test, open `tests/jtV2microbit-test.sb3` with jtS3H
+running. The green flag asks for the micro:bit's five-letter name, connects,
+and shows the bearing and the last response; the `countA` and `countB`
+monitors count presses of buttons A and B, and the bearing monitor shows the
+compass. The `c` key calibrates the compass, `r` resets the counts and `d`
+disconnects. `python3 -I tests/make_microbit_sb3.py tests` regenerates it.
+
 Only the PC that hosts Mesh listens for connections, on TCP port 42001. Allow
 jtS3H in the Windows firewall on that PC, and also in the firewall of any
 security software such as ESET: it may drop the connection silently, so that
@@ -232,9 +239,12 @@ violation when a link drops during a GATT subscription), only that process
 ends: pending micro:bit requests fail, a disconnect is reported, and the host
 process is restarted after a delay. Tello, Mesh and the WebSocket server keep
 running. The host connects to one micro:bit at a time, waits for the whole
-service discovery and subscribes to every notifiable characteristic before
-reporting success, so that no subscription is in flight when a later write
-stalls the device.
+service discovery and subscribes to the characteristics whose notifications
+are used (`buttonAState`, `buttonBState` and `magnetometerCalibration`, when
+present) before reporting success, so that no subscription is in flight when a
+later write stalls the device. The magnetometer data and bearing, notified
+every 20 ms by default (about 100 notifications a second together), are not
+subscribed; read them instead.
 
 If Bluetooth is off, `scan` and `connect` fail after about 5 seconds with the
 adapter state (for example `poweredOff`). Turning Bluetooth off while connected
@@ -255,7 +265,7 @@ GATT values are relayed as hex strings and decoded by the client:
 | `status` | JSON `{connected, name, host}` |
 | `read <characteristic>` | value as hex |
 | `write <characteristic> <hex>` | `OK` (write with response) |
-| `notified <characteristic>` | latest notification as hex, or empty before the first one |
+| `notified <characteristic>` | latest notification of a subscribed characteristic as hex, or empty before the first one |
 | `forget <characteristic>` | `OK`; clears the cached notification so that a repeated value can be detected |
 
 Characteristic names follow `GATT_PROFILE` in `src/jtDevice/jtDevMicrobit.js`

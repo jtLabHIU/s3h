@@ -79,6 +79,17 @@ test('connect waits for full discovery and subscribes every notifiable character
     assert.deepEqual(host.status(), {connected: true, name: NAME, busy: null});
 });
 
+test('connect subscribes only to the buttons and the calibration result', async () => {
+    const {host, sent, instances} = createHost({
+        notifiable: ['serviceChanged', 'buttonAState', 'buttonBState', 'magnetometerData',
+            'magnetometerBearing', 'magnetometerCalibration']
+    });
+    await host.handle({id: 1, type: 'connect', params: {name: NAME}});
+    const subscribed = ['buttonAState', 'buttonBState', 'magnetometerCalibration'];
+    assert.deepEqual(instances[0].calls.filter(call => call[0] === 'subscribe').map(call => call[1]), subscribed);
+    assert.deepEqual(sent[0].result.subscribed, subscribed);
+});
+
 test('connect rejects names that are not micro:bit advertisement names', async () => {
     const {host, sent, instances} = createHost();
     await host.handle({id: 1, type: 'connect', params: {name: 'Tello'}});
