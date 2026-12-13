@@ -1056,18 +1056,6 @@ class jtDevMicrobit{
             .map(([name]) => name);
     }
 
-    /**
-     * properties of each discovered characteristic
-     * @returns {Object<string, string[]>}
-     */
-    describeCharacteristics(){
-        const result = {};
-        for (const [name, characteristic] of Object.entries(this._characteristics)) {
-            result[name] = [...(characteristic.properties || [])];
-        }
-        return result;
-    }
-
     async close(stopAdapter = true){
         this._closed = true;
         for (const [event, handler] of Object.entries(this._handlers)) {
@@ -1090,6 +1078,7 @@ class jtDevMicrobit{
             console.log(`target found: ${name}`);
             this._disconnectHandler = () => {
                 const error = new Error('micro:bit disconnected.');
+                error.code = 'MICROBIT_DISCONNECTED';
                 this._fail(error);
                 this._discardDevice(error);
                 if (this.onDisconnect) this.onDisconnect(error);
@@ -1120,13 +1109,17 @@ class jtDevMicrobit{
                 for (const [profile, element] of Object.entries(group)) {
                     if (element.characteristics && service.uuid === element.uuid.toLowerCase()) {
                         this._services[profile] = service;
-                        console.log(`service found: ${profile}`);
                         this._discoveryPending++;
                         service.discoverCharacteristics([], (error, characteristics) => {
                             if (error) return this._fail(error);
                             if (!this._closed && !this._error) {
                                 this._onCharacteristicsDiscover(characteristics, element);
                                 this._discoveryPending--;
+                                // One summary line instead of a line for every service and characteristic.
+                                if (this.discovered) {
+                                    console.log(`service discovery complete: ${Object.keys(this._services).length} services, `
+                                        + `${Object.keys(this._characteristics).length} characteristics`);
+                                }
                             }
                         });
                     }
@@ -1145,7 +1138,6 @@ class jtDevMicrobit{
                         this._characteristics[profile].ready = false;
                         this._data[profile] = {};
                         this._data[profile].ready = false;
-                        console.log(`characteristic found: ${profile}`);
                     }
                 }
             }

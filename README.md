@@ -246,6 +246,12 @@ later write stalls the device. The magnetometer data and bearing, notified
 every 20 ms by default (about 100 notifications a second together), are not
 subscribed; read them instead.
 
+Connecting right after a disconnect (the Scratch connect block disconnects
+first) sometimes failed with `micro:bit disconnected.` during setup, about 1 in
+10 times with a micro:bit V2, presumably while Windows was still closing the
+previous link. When the micro:bit drops the link during setup, the host tries
+once more within the same connection timeout.
+
 If Bluetooth is off, `scan` and `connect` fail after about 5 seconds with the
 adapter state (for example `poweredOff`). Turning Bluetooth off while connected
 reports a disconnect at once. After Bluetooth is turned off and on again, noble
@@ -260,7 +266,7 @@ GATT values are relayed as hex strings and decoded by the client:
 | Command | Reply message |
 |---|---|
 | `scan [seconds]` | JSON array of advertised `BBC micro:bit [...]` names |
-| `connect <advertisement name>` | JSON `{name, characteristics, subscribed}` |
+| `connect <advertisement name>` | JSON `{name, subscribed}` |
 | `disconnect` | `disconnected` or `not connected` |
 | `status` | JSON `{connected, name, host}` |
 | `read <characteristic>` | value as hex |

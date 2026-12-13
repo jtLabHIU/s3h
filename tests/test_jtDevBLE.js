@@ -27,9 +27,6 @@ function fakeMicrobit(behavior = {}) {
         notifiableCharacteristics() {
             return behavior.notifiable || ['buttonAState', 'magnetometerCalibration'];
         }
-        describeCharacteristics() {
-            return {buttonAState: ['read', 'notify']};
-        }
         async subscribe(characteristic) {
             this.calls.push(['subscribe', characteristic]);
             if (behavior.subscribe) await behavior.subscribe(characteristic);
@@ -109,6 +106,53 @@ test('a failed subscription closes the client and leaves the host disconnected',
     assert.match(sent[0].error, /Subscription denied/);
     assert.equal(instances[0].closed, true);
     assert.equal(host.status().connected, false);
+});
+
+test('connect tries once more when the micro:bit drops the link during setup', async () => {
+    let attempts = 0;
+    const {host, sent, instances} = createHost({
+        waitReady: async () => {
+            attempts += 1;
+            if (attempts === 1) {
+                const error = new Error('micro:bit disconnected.');
+                error.code = 'MICROBIT_DISCONNECTED';
+                throw error;
+            }
+        }
+    });
+    await host.handle({id: 1, type: 'connect', params: {name: NAME}});
+    assert.equal(instances.length, 2);
+    assert.equal(instances[0].closed, true);
+    assert.equal(instances[1].closed, false);
+    assert.equal(sent[0].ok, true);
+    assert.deepEqual(sent[0].result, {name: NAME, subscribed: ['buttonAState', 'magnetometerCalibration']});
+    assert.equal(host.status().connected, true);
+});
+
+test('connect gives up after the second dropped link', async () => {
+    const {host, sent, instances} = createHost({
+        waitReady: async () => {
+            const error = new Error('micro:bit disconnected.');
+            error.code = 'MICROBIT_DISCONNECTED';
+            throw error;
+        }
+    });
+    await host.handle({id: 1, type: 'connect', params: {name: NAME}});
+    assert.equal(instances.length, 2);
+    assert.equal(sent[0].ok, false);
+    assert.match(sent[0].error, /micro:bit disconnected/);
+    assert.equal(host.status().connected, false);
+});
+
+test('connect does not retry other failures', async () => {
+    const {host, sent, instances} = createHost({
+        waitReady: async () => {
+            throw new Error('Timed out waiting for service discovery.');
+        }
+    });
+    await host.handle({id: 1, type: 'connect', params: {name: NAME}});
+    assert.equal(instances.length, 1);
+    assert.equal(sent[0].ok, false);
 });
 
 test('a second connect is refused while connected', async () => {

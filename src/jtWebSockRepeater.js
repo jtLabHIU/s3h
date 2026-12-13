@@ -1003,7 +1003,7 @@ class jtWebSockRepeater{
     /**
      * micro:bit commands; GATT values are relayed as hex strings and decoded by the client
      * - scan [seconds]                -> JSON array of advertisement names
-     * - connect <advertisement name>  -> JSON {name, characteristics, subscribed}
+     * - connect <advertisement name>  -> JSON {name, subscribed}
      * - disconnect                    -> 'disconnected' / 'not connected'
      * - status                        -> JSON {connected, name, host}
      * - read <characteristic>         -> hex

@@ -9,6 +9,7 @@ const vm = require('node:vm');
 
 function load() {
     let listens = 0;
+    const logs = [];
     const noble = new EventEmitter();
     noble.state = 'poweredOn';
     const sleep = () => new Promise(() => {});
@@ -31,9 +32,9 @@ function load() {
         Buffer,
         setTimeout,
         clearTimeout,
-        console: {log() {}, error() {}}
+        console: {log(...args) { logs.push(args.join(' ')); }, error() {}}
     }, {filename});
-    return {Microbit: mod.exports, noble, listens: () => listens};
+    return {Microbit: mod.exports, noble, logs, listens: () => listens};
 }
 
 function clientOf(Microbit) {
@@ -204,6 +205,7 @@ test('unexpected disconnect discards the device, services and cached notificatio
     assert.equal(Object.keys(client._characteristics).length, 0);
     assert.equal(Object.keys(client._data).length, 0);
     assert.match(client._error.message, /disconnected/);
+    assert.equal(client._error.code, 'MICROBIT_DISCONNECTED');
 });
 
 test('disconnect rejects an in-flight read without waiting for the read timeout', async () => {
@@ -303,7 +305,7 @@ test('disconnect rejects an in-flight notification instead of returning cached d
 });
 
 test('service discovery completes only after every known service reports its characteristics', () => {
-    const {Microbit, noble} = load();
+    const {Microbit, noble, logs} = load();
     const client = clientOf(Microbit);
     client._targetName = 'BBC micro:bit [test]';
     const profile = Microbit.GATT_PROFILE.microbit.button;
@@ -321,7 +323,9 @@ test('service discovery completes only after every known service reports its cha
     assert.equal(client.discovered, true);
     // Values created inside the vm context are copied before comparing.
     assert.deepEqual([...client.notifiableCharacteristics()], ['buttonAState']);
-    assert.deepEqual(JSON.parse(JSON.stringify(client.describeCharacteristics())), {buttonAState: ['read', 'notify']});
+    // Discovery logs one summary line, not a line for every service and characteristic.
+    assert.deepEqual(logs.filter(line => /service|characteristic/.test(line)),
+        ['micro:bit connected; discovering services.', 'service discovery complete: 1 services, 1 characteristics']);
 });
 
 test('waiting with no required characteristic waits for the whole discovery', async () => {

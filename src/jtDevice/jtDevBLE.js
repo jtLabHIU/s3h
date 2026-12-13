@@ -26,6 +26,9 @@ const MICROBIT_NAME_PREFIX = 'BBC micro:bit';
  */
 const SUBSCRIBED_CHARACTERISTICS = ['buttonAState', 'buttonBState', 'magnetometerCalibration'];
 
+/** error code that jtDevMicrobit gives when the micro:bit drops the link */
+const DISCONNECTED = 'MICROBIT_DISCONNECTED';
+
 /**
  * BLE host: owns at most one micro:bit connection.
  * The transport is injected so that the logic can be tested without Electron.
@@ -177,34 +180,55 @@ class jtDevBLE{
         return this._exclusive('connect', async () => {
             this._loadNoble();
             const Microbit = this._loadMicrobit();
-            const client = new Microbit(name);
-            client.onNotification = (characteristic, data) => {
-                if (this._client !== client) return;
-                this._send({event: 'notification', name, characteristic,
-                    hex: Buffer.from(data).toString('hex')});
-            };
-            client.onDisconnect = error => {
-                if (this._client !== client) return;
-                this._client = null;
-                this._name = null;
-                this._send({event: 'disconnected', name, reason: error.message});
-            };
+            const deadline = Date.now() + timeoutMs;
             try {
-                await client.waitReady(timeoutMs, []);
-                const subscribed = [];
-                const notifiable = client.notifiableCharacteristics();
-                for (const characteristic of SUBSCRIBED_CHARACTERISTICS.filter(name => notifiable.includes(name))) {
-                    await client.subscribe(characteristic);
-                    subscribed.push(characteristic);
-                }
-                this._client = client;
-                this._name = name;
-                return {name, characteristics: client.describeCharacteristics(), subscribed};
+                return await this._connectOnce(Microbit, name, timeoutMs);
             } catch (error) {
-                await client.close(false).catch(() => {});
-                throw error;
+                // Reconnecting right after a disconnect sometimes loses the new link during
+                // setup, presumably while Windows is still closing the previous one; try once more.
+                const remaining = deadline - Date.now();
+                if (error.code !== DISCONNECTED || remaining <= 0) throw error;
+                console.log(`micro:bit disconnected while connecting; retrying: ${name}`);
+                return await this._connectOnce(Microbit, name, remaining);
             }
         });
+    }
+
+    /**
+     * one connection attempt; on failure the client is closed and the host stays disconnected
+     * @param {Function} Microbit jtDevMicrobit class
+     * @param {string} name exact advertisement name
+     * @param {number} timeoutMs
+     * @returns {Promise<{name: string, subscribed: string[]}>}
+     */
+    async _connectOnce(Microbit, name, timeoutMs){
+        const client = new Microbit(name);
+        client.onNotification = (characteristic, data) => {
+            if (this._client !== client) return;
+            this._send({event: 'notification', name, characteristic,
+                hex: Buffer.from(data).toString('hex')});
+        };
+        client.onDisconnect = error => {
+            if (this._client !== client) return;
+            this._client = null;
+            this._name = null;
+            this._send({event: 'disconnected', name, reason: error.message});
+        };
+        try {
+            await client.waitReady(timeoutMs, []);
+            const subscribed = [];
+            const notifiable = client.notifiableCharacteristics();
+            for (const characteristic of SUBSCRIBED_CHARACTERISTICS.filter(name => notifiable.includes(name))) {
+                await client.subscribe(characteristic);
+                subscribed.push(characteristic);
+            }
+            this._client = client;
+            this._name = name;
+            return {name, subscribed};
+        } catch (error) {
+            await client.close(false).catch(() => {});
+            throw error;
+        }
     }
 
     async disconnect(){
