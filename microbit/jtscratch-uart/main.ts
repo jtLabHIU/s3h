@@ -10,6 +10,11 @@
  *   !t <pin>                 pin P0-P2 touched (after "tw <pin>")
  *   !l                       logo touched (V2, after "lw")
  *
+ * The micro:bit V1 has too little memory left with Bluetooth for events, fibers per
+ * command and the music, so main-v1.ts (made by make_v1.py) runs the commands one by
+ * one, sends no events and answers "?V2 only" to the music, "gw", "tw" and the V2
+ * commands; the extension polls "st" for the buttons, gestures and touches instead.
+ *
  * Copyright (C) 2026 jtLab, Hokkaido Information University
  * MIT License (see LICENSE of jtS3H)
  */
@@ -20,7 +25,7 @@ let scrollInterval = 150
 let sending = false
 let touchWatched: number[] = []
 let logoWatched = false
-let highGWatched: string[] = []
+let gesturesWatched: string[] = []
 
 // Send one whole line; fibers wait so that two lines never mix.
 function send(line: string) {
@@ -109,6 +114,14 @@ function gesture(name: string): Gesture {
     }
 }
 
+// Send "!g <name>" when the gesture happens; each gesture is listened to once.
+function watchGesture(name: string) {
+    if (gesturesWatched.indexOf(name) >= 0) return
+    gesturesWatched.push(name)
+    input.onGesture(gesture(name), function () { notify("g " + name) })
+}
+
+// V2 BEGIN
 function melody(index: number): Melodies {
     switch (index) {
         case 1: return Melodies.Entertainer
@@ -133,7 +146,36 @@ function melody(index: number): Melodies {
         default: return Melodies.Dadadadum
     }
 }
+// V2 END
 
+function flag(value: boolean): string {
+    return value ? "1" : "0"
+}
+
+// Commands of the micro:bit V2 only; main-v1.ts also leaves out the music and the events.
+// V2 BEGIN
+const V2_COMMANDS = ["sl", "lg", "lw", "se", "sp"]
+// V2 END
+//V1 const V2_COMMANDS = ["sl", "lg", "lw", "se", "sp", "pt", "rt", "rs", "ms", "vo", "tp", "ml", "gw", "tw"]
+
+// The state for polling: "<A><B> <index of the gesture in GESTURE_NAMES, or -1> <touch of each pin>",
+// such as "10 3 01" for "st 0 2" while A is pressed, the screen is up and P2 is touched.
+function pollState(args: string[]): string {
+    let current = -1
+    for (let k = 0; k < 8 && current < 0; k++) {
+        if (input.isGesture(gesture(GESTURE_NAMES[k]))) current = k
+    }
+    let touches = ""
+    for (let k = 0; k < args.length; k++) {
+        const pin = parseFloat(args[k])
+        if (pin < 0 || pin > 2) return "?bad pin"
+        touches += flag(input.pinIsPressed(touchPin(pin)))
+    }
+    return flag(input.buttonIsPressed(Button.A)) + flag(input.buttonIsPressed(Button.B)) + " " + current + " " +
+        touches
+}
+
+// V2 BEGIN
 function playSound(index: number) {
     switch (index) {
         case 1: soundExpression.happy.playUntilDone(); break
@@ -149,14 +191,30 @@ function playSound(index: number) {
     }
 }
 
-function flag(value: boolean): string {
-    return value ? "1" : "0"
+function runV2(command: string, a: number): string {
+    if (command == "sl") return "" + input.soundLevel()
+    if (command == "lg") return flag(input.logoIsPressed())
+    if (command == "lw") {
+        if (!logoWatched) {
+            logoWatched = true
+            input.onLogoEvent(TouchButtonEvent.Pressed, function () { notify("l") })
+        }
+        return ""
+    }
+    if (command == "se") { playSound(a); return "" }
+    music.setBuiltInSpeakerEnabled(a != 0)
+    return ""
 }
+// V2 END
+//V1 function runV2(command: string, a: number): string {
+//V1     return "?V2 only"
+//V1 }
 
 // Run one command and return its value; a value starting with "?" is an error.
 function run(command: string, args: string[], rest: string): string {
     const a = args.length > 0 ? parseFloat(args[0]) : 0
     const b = args.length > 1 ? parseFloat(args[1]) : 0
+    if (V2_COMMANDS.indexOf(command) >= 0) return runV2(command, a)
     // display
     if (command == "hi") return PROGRAM_VERSION
     if (command == "t") { basic.showString(rest, scrollInterval); return "" }
@@ -193,24 +251,11 @@ function run(command: string, args: string[], rest: string): string {
         return ""
     }
     if (command == "ll") return "" + input.lightLevel()
-    if (command == "sl") return "" + input.soundLevel()
     if (command == "tm") return "" + input.temperature()
-    if (command == "lg") return flag(input.logoIsPressed())
-    if (command == "lw") {
-        if (!logoWatched) {
-            logoWatched = true
-            input.onLogoEvent(TouchButtonEvent.Pressed, function () { notify("l") })
-        }
-        return ""
-    }
+    if (command == "st") return pollState(args)
     if (command == "gw") {
-        // Listening for 3g, 6g or 8g widens the accelerometer range, so only when asked.
-        if (rest != "3g" && rest != "6g" && rest != "8g") return "?bad gesture"
-        if (highGWatched.indexOf(rest) < 0) {
-            highGWatched.push(rest)
-            const name = rest
-            input.onGesture(gesture(name), function () { notify("g " + name) })
-        }
+        if (GESTURE_NAMES.indexOf(rest) < 0) return "?bad gesture"
+        watchGesture(rest)
         return ""
     }
     if (command == "tc") return flag(input.pinIsPressed(touchPin(a)))
@@ -228,6 +273,7 @@ function run(command: string, args: string[], rest: string): string {
     if (command == "mf") return "" + input.magneticForce(dimension(rest))
     if (command == "cc") { input.calibrateCompass(); return "" }
     // music
+    // V2 BEGIN
     if (command == "pt") { music.playTone(a, b); return "" }
     if (command == "rt") { music.ringTone(a); return "" }
     if (command == "rs") { music.rest(a); return "" }
@@ -238,8 +284,7 @@ function run(command: string, args: string[], rest: string): string {
         music.startMelody(music.builtInMelody(melody(a)), MelodyOptions.Once)
         return ""
     }
-    if (command == "se") { playSound(a); return "" }
-    if (command == "sp") { music.setBuiltInSpeakerEnabled(a != 0); return "" }
+    // V2 END
     // pins
     if (command == "dw" || command == "dr" || command == "pl") {
         if (!isDigitalPin(a)) return "?bad pin"
@@ -279,8 +324,14 @@ function handle(line: string) {
 bluetooth.startUartService()
 bluetooth.onUartDataReceived(serial.delimiters(Delimiters.NewLine), function () {
     const line = bluetooth.uartReadUntil(serial.delimiters(Delimiters.NewLine))
+    // The V1 has too little memory for a fiber per command, so it runs them one by one.
+    // V2 BEGIN
     if (line.length > 0) control.inBackground(function () { handle(line) })
+    // V2 END
+//V1     if (line.length > 0) handle(line)
 })
+// The V1 shows no icons on connecting and listens to no events, for its little memory.
+// V2 BEGIN
 bluetooth.onBluetoothConnected(function () {
     basic.showIcon(IconNames.Yes)
     basic.pause(300)
@@ -294,14 +345,9 @@ bluetooth.onBluetoothDisconnected(function () {
 input.onButtonPressed(Button.A, function () { notify("b A") })
 input.onButtonPressed(Button.B, function () { notify("b B") })
 input.onButtonPressed(Button.AB, function () { notify("b AB") })
-input.onGesture(Gesture.Shake, function () { notify("g shake") })
-input.onGesture(Gesture.LogoUp, function () { notify("g logoUp") })
-input.onGesture(Gesture.LogoDown, function () { notify("g logoDown") })
-input.onGesture(Gesture.ScreenUp, function () { notify("g screenUp") })
-input.onGesture(Gesture.ScreenDown, function () { notify("g screenDown") })
-input.onGesture(Gesture.TiltLeft, function () { notify("g tiltLeft") })
-input.onGesture(Gesture.TiltRight, function () { notify("g tiltRight") })
-input.onGesture(Gesture.FreeFall, function () { notify("g freeFall") })
+// Listening for 3g, 6g or 8g widens the accelerometer range, so they wait for "gw".
+for (let k = 0; k < 8; k++) watchGesture(GESTURE_NAMES[k])
+// V2 END
 basic.showIcon(IconNames.Diamond)
 basic.pause(500)
 basic.clearScreen()

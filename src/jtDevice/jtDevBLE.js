@@ -29,6 +29,13 @@ const MICROBIT_NAME_PREFIX = 'BBC micro:bit';
 const SUBSCRIBED_CHARACTERISTICS = ['buttonAState', 'buttonBState', 'magnetometerCalibration', 'microbitEvent',
     'uartTx'];
 
+/**
+ * characteristics left unsubscribed on a micro:bit with the UART service: the UART program
+ * does not use the events, and subscribing to them makes a micro:bit V1 run out of memory
+ * (error 020) on its first UART command
+ */
+const UNSUBSCRIBED_WITH_UART = ['microbitEvent'];
+
 /** error code that jtDevMicrobit gives when the micro:bit drops the link */
 const DISCONNECTED = 'MICROBIT_DISCONNECTED';
 
@@ -221,7 +228,10 @@ class jtDevBLE{
             await client.waitReady(timeoutMs, []);
             const subscribed = [];
             const notifiable = client.notifiableCharacteristics();
-            for (const characteristic of SUBSCRIBED_CHARACTERISTICS.filter(name => notifiable.includes(name))) {
+            const uart = notifiable.includes('uartTx');
+            const wanted = SUBSCRIBED_CHARACTERISTICS.filter(name => notifiable.includes(name) &&
+                !(uart && UNSUBSCRIBED_WITH_UART.includes(name)));
+            for (const characteristic of wanted) {
                 await client.subscribe(characteristic);
                 subscribed.push(characteristic);
             }

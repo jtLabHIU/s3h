@@ -245,7 +245,10 @@ are used (`buttonAState`, `buttonBState`, `magnetometerCalibration`,
 later write stalls the device. The magnetometer data and bearing, notified
 every 20 ms by default (about 100 notifications a second together), are not
 subscribed; read them instead. `microbitEvent` notifies only the events that a
-client asks for by writing `clientRequirements`.
+client asks for by writing `clientRequirements`. On a micro:bit with the UART
+service, `microbitEvent` is left unsubscribed: the jtScratch micro:bit (UART)
+program does not use it, and subscribing to it makes a micro:bit V1 run out of
+memory (error 020) on its first UART command.
 
 Connecting right after a disconnect (the Scratch connect block disconnects
 first) sometimes failed with `micro:bit disconnected.` during setup, about 1 in
@@ -329,6 +332,12 @@ reply on `uartTx` by its number:
 
 A reply is awaited for up to 180 seconds, long enough for a scrolled text, a
 melody or the compass calibration.
+
+A micro:bit V1 has too little memory left with Bluetooth for the events, so it
+runs `main-v1.ts`, which has no events, no music and no V2 functions. The
+extension then polls the state of the buttons, the gesture and the touched pins
+(`st`) every frame while the project has the hats for them, and starts the hats
+on its changes.
 
 With **No Pairing Required**, anyone nearby with a Bluetooth LE app can connect
 to a micro:bit, read its buttons and write to its LEDs. Only sensor values and

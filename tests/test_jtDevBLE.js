@@ -76,13 +76,23 @@ test('connect waits for full discovery and subscribes every notifiable character
     assert.deepEqual(host.status(), {connected: true, name: NAME, busy: null});
 });
 
-test('connect subscribes only to the buttons, the calibration result, the requested events and UART', async () => {
+test('connect subscribes only to the buttons, the calibration result and the requested events', async () => {
     const {host, sent, instances} = createHost({
         notifiable: ['serviceChanged', 'buttonAState', 'buttonBState', 'magnetometerData',
-            'magnetometerBearing', 'magnetometerCalibration', 'accelerometerData', 'microbitEvent', 'uartTx']
+            'magnetometerBearing', 'magnetometerCalibration', 'accelerometerData', 'microbitEvent']
     });
     await host.handle({id: 1, type: 'connect', params: {name: NAME}});
-    const subscribed = ['buttonAState', 'buttonBState', 'magnetometerCalibration', 'microbitEvent', 'uartTx'];
+    const subscribed = ['buttonAState', 'buttonBState', 'magnetometerCalibration', 'microbitEvent'];
+    assert.deepEqual(instances[0].calls.filter(call => call[0] === 'subscribe').map(call => call[1]), subscribed);
+    assert.deepEqual(sent[0].result.subscribed, subscribed);
+});
+
+test('connect leaves the events unsubscribed on a micro:bit with UART, for the memory of a V1', async () => {
+    const {host, sent, instances} = createHost({
+        notifiable: ['buttonAState', 'microbitEvent', 'uartTx']
+    });
+    await host.handle({id: 1, type: 'connect', params: {name: NAME}});
+    const subscribed = ['buttonAState', 'uartTx'];
     assert.deepEqual(instances[0].calls.filter(call => call[0] === 'subscribe').map(call => call[1]), subscribed);
     assert.deepEqual(sent[0].result.subscribed, subscribed);
 });

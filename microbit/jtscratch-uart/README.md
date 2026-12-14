@@ -1,62 +1,106 @@
-# jtScratch micro:bit (UART) program
+# jtScratch micro:bit (UART) プログラム
 
-The program that the Scratch extension **micro:bit (UART)** drives through
-jtS3H. It works on micro:bit V1 and V2 and starts only the Bluetooth UART
-service. The project is set to **No Pairing Required** (`"open": 1` in
-`pxt.json`).
+Scratchの拡張機能 **micro:bit (UART)** が、jtS3Hを通して動かすプログラムです。
+BluetoothのサービスはUARTだけを使います。V2には `main.ts`、V1には `main-v1.ts` を書き込みます。
+`pxt.json` は **No Pairing Required**（`"open": 1`）の設定を含みますが、下の手順のように
+新しいプロジェクトへ `main.ts` を貼り付ける場合は使われないため、設定画面で選びます。
 
-## Making the hex file
+## hexファイルの作り方
 
-The hex file is made with the MakeCode editor (https://makecode.microbit.org/):
+hexファイルは、MakeCodeのエディター（https://makecode.microbit.org/ ）で作ります。
 
-1. Create a new project, open **Extensions** and add **bluetooth**. When
-   MakeCode asks to remove **radio**, accept: Bluetooth and radio cannot be
-   used together.
-2. Switch to **JavaScript**, replace everything with `main.ts` in this
-   directory, and check that there are no errors.
-3. Open **Project Settings** (the gear) and choose **No Pairing Required**.
-4. Download the hex file and copy it to each micro:bit.
+1. 新しいプロジェクトを作り、**拡張機能** から **bluetooth** を追加します。
+   **radio**（無線）を外すか聞かれたら、外します。Bluetoothと無線は同時に使えません。
+2. **JavaScript** の画面に切り替え、中身をすべて、このフォルダーの `main.ts`（V2）または
+   `main-v1.ts`（V1）に置き換えます。エラーが出ていないことを確かめます。
+3. **プロジェクトの設定**（歯車）を開き、**No Pairing Required** を選びます（日本語の画面でも英語で表示されます）。
+4. hexファイルをダウンロードし、それぞれのmicro:bitに書き込みます。
 
-At start the micro:bit shows a diamond for half a second. It shows a check
-mark when Scratch connects and a cross when Scratch disconnects.
+起動すると、micro:bitに◇が0.5秒表示されます。V2では、Scratchが接続すると✓を、接続を切ると×を表示します。
 
-## Protocol
+## micro:bit V1
 
-jtS3H sends one line per command, `<ID> <command> [arguments...]`, in pieces of
-20 bytes. Each command runs in its own fiber and is answered with
-`<ID> <value>` when it finishes, or `<ID> ?<reason>` on an error. Lines
-starting with `!` are events: `!b A`, `!b B`, `!b AB` (buttons), `!g <gesture>`,
-`!t <pin>` (P0-P2 touched, after `tw <pin>`) and `!l` (logo touched on a V2,
-after `lw`). The 3g, 6g and 8g gestures are reported after `gw <name>`, since
-listening for them widens the accelerometer range.
+V1では、Bluetoothを使うと残りのメモリーがとても少なく、`main.ts` は動きません
+（命令に答えなくなるか、**020**（メモリー不足）を表示して止まります）。V1用の `main-v1.ts` は、
+次のものを省いています。
 
-| Command | Action or value |
+- イベント（ボタン・ジェスチャー・タッチ）と、命令ごとのファイバー（命令は1つずつ実行します）
+- 音楽と、V2だけの機能（音の大きさ、ロゴ、効果音、内蔵スピーカー）。これらの命令には `?V2 only` を返します
+- 接続・切断時の✓・×の表示
+
+ボタン・ジェスチャー・タッチのハットブロックは、拡張機能が状態（`st`）を毎フレーム問い合わせ、
+変化を見つけて動かします。押してから離すまでが問い合わせの間隔（約0.1秒）より短いと、
+見逃すことがあります。3G・6G・8Gのジェスチャーは、V1では使えません。
+
+`main-v1.ts` は、`main.ts` から `make_v1.py` で作ります。`main.ts` を変えたら、次を実行して作り直します。
+
+```sh
+python3 make_v1.py
+```
+
+`main.ts` のうち `// V2 BEGIN` から `// V2 END` までを除き、`//V1 ` で始まる行の印を外したものが
+`main-v1.ts` になります。
+
+## 制約
+
+- コンパスが校正されていないときに方角を読むと、MakeCodeと同じく、その場で校正（「TILT TO FILL SCREEN」）が
+  始まります。
+- 校正が終わった直後に、micro:bitが **070**（Bluetoothの基盤の異常）を表示して止まることがあります
+  （V2で1回。もう一度試したときは起きませんでした）。校正の結果はそれまでに保存されているので、
+  micro:bitのリセットボタンを押し、Scratchから接続し直して、もう一度実行してください。
+- micro:bit V1（`main-v1.ts`）では、メモリーが足りないため次の制約があります（詳しくは下の「micro:bit V1」）。
+  - 音楽のブロック（音、休み、音量、テンポ、メロディー）と、V2だけの機能（音の大きさ、ロゴ、効果音、内蔵スピーカー）は使えません。
+  - 3G・6G・8Gのジェスチャーは使えません。
+  - ボタン・ジェスチャー・タッチのハットブロックは問い合わせで動くため、ごく短い操作（約0.1秒より短い押し方や一瞬のゆさぶり）を
+    見逃すことがあります。
+  - 命令は1つずつ実行するため、文字を流している間など、前の命令が終わるまで次の命令は待たされます。
+  - 接続・切断時の✓・×は表示しません。
+
+## 通信の形式
+
+jtS3Hは、1つの命令を `<番号> <命令> [引数...]` の1行にして、20バイトずつに分けて送ります。
+命令はそれぞれ別のファイバーで実行し（V1では1つずつ）、終わったら `<番号> <値>` を、エラーのときは
+`<番号> ?<理由>` を返します。
+
+`!` で始まる行はイベントです（V2だけ）。
+
+- `!b A`・`!b B`・`!b AB`：ボタンが押された
+- `!g <ジェスチャー>`：ジェスチャー
+- `!t <端子>`：P0〜P2がタッチされた（`tw <端子>` のあと）
+- `!l`：ロゴがタッチされた（V2。`lw` のあと）
+
+3g・6g・8gのジェスチャーは、知らせを待つと加速度センサーの範囲が広がってしまうため、
+`gw <名前>` で頼まれたときだけ知らせます。
+
+| 命令 | 動作または値 |
 |---|---|
-| `hi` | program version (`jtScratch-uart 1`) |
-| `t <text>`, `n <number>` | show text or a number (returns after scrolling) |
-| `i <25 digits of 0/1>`, `c` | show LEDs row by row, clear the screen |
-| `si <ms>` | scroll interval of `t` and `n` |
-| `p <x> <y>`, `u <x> <y>`, `o <x> <y>`, `q <x> <y>` | plot, unplot, toggle, point (0/1) |
-| `bg <value> <high>` | bar graph |
-| `br <0-255>`, `gb` | set and get the brightness |
-| `ba A\|B\|AB` | button pressed (0/1) |
-| `ig <gesture>` | is the gesture (0/1) |
-| `ac x\|y\|z\|s`, `ro p\|r`, `ar 1\|2\|4\|8` | acceleration (mg), rotation (degrees), accelerometer range (g) |
-| `ll`, `sl`, `tm` | light level, sound level (V2), temperature (°C) |
-| `lg`, `lw` | logo pressed (V2), report logo touches |
-| `tc <pin>`, `tw <pin>` | pin P0-P2 touched (0/1), report its touches |
-| `gw 3g\|6g\|8g` | report a high-g gesture |
-| `hd`, `mf x\|y\|z\|s`, `cc` | compass heading, magnetic force (µT), calibrate the compass |
-| `pt <Hz> <ms>`, `rt <Hz>`, `rs <ms>`, `ms` | play a tone, ring a tone, rest, stop all sounds |
-| `vo <0-255>`, `tp <bpm>` | volume, tempo |
-| `ml <0-19>`, `se <0-9>`, `sp 0\|1` | start a built-in melody, play a sound expression (V2), built-in speaker (V2) |
-| `dw <pin> <0/1>`, `dr <pin>`, `pl <pin> 0\|1\|2` | digital write and read, pull none/up/down (P0-P16, P19, P20) |
-| `aw <pin> <0-1023>`, `ad <pin>`, `ap <pin> <µs>` | analog write and read, analog period (P0-P4, P10) |
-| `sv <pin> <degrees>`, `sw <pin> <µs>` | servo angle, servo pulse (P0-P4, P10) |
-| `dn` | device name |
+| `hi` | プログラムの版（`jtScratch-uart 1`） |
+| `t <文字>`、`n <数>` | 文字・数を表示する（流し終わってから返す） |
+| `i <0/1の25桁>`、`c` | LEDを1行目から順に表示する、表示を消す |
+| `si <ミリ秒>` | `t`・`n` で文字を流す間隔 |
+| `p <x> <y>`、`u <x> <y>`、`o <x> <y>`、`q <x> <y>` | 点灯、消灯、反転、点灯しているか（0/1） |
+| `bg <値> <最大値>` | 棒グラフ |
+| `br <0〜255>`、`gb` | 明るさの設定と値 |
+| `ba A\|B\|AB` | ボタンが押されているか（0/1） |
+| `ig <ジェスチャー>` | そのジェスチャーか（0/1） |
+| `ac x\|y\|z\|s`、`ro p\|r`、`ar 1\|2\|4\|8` | 加速度（mg）、傾き（度）、加速度センサーの範囲（g） |
+| `ll`、`sl`、`tm` | 明るさセンサー、音の大きさ（V2）、温度（℃） |
+| `lg`、`lw` | ロゴがタッチされているか（V2）、ロゴのタッチを知らせる |
+| `tc <端子>`、`tw <端子>` | P0〜P2がタッチされているか（0/1）、そのタッチを知らせる（V2） |
+| `gw <ジェスチャー>` | そのジェスチャーを知らせる（V2。3g・6g・8g以外は起動時から知らせます） |
+| `st [端子...]` | 状態。`<A><B> <ジェスチャーの番号> <各端子のタッチ>`（例：`st 0 2` に `10 3 01`）。番号は 0 shake、1 logoUp、2 logoDown、3 screenUp、4 screenDown、5 tiltLeft、6 tiltRight、7 freeFall、なければ -1 |
+| `hd`、`mf x\|y\|z\|s`、`cc` | 方角、磁力（µT）、コンパスの校正 |
+| `pt <Hz> <ミリ秒>`、`rt <Hz>`、`rs <ミリ秒>`、`ms` | 音を鳴らす、鳴らし続ける、休む、すべての音を止める（V2） |
+| `vo <0〜255>`、`tp <bpm>` | 音量、テンポ（V2） |
+| `ml <0〜19>`、`se <0〜9>`、`sp 0\|1` | 内蔵のメロディーを開始する、効果音を鳴らす、内蔵スピーカー（V2） |
+| `dw <端子> <0/1>`、`dr <端子>`、`pl <端子> 0\|1\|2` | デジタルの出力・読み取り、プル（なし・アップ・ダウン）（P0〜P16、P19、P20） |
+| `aw <端子> <0〜1023>`、`ad <端子>`、`ap <端子> <µs>` | アナログの出力・読み取り、アナログ出力の周期（P0〜P4、P10） |
+| `sv <端子> <角度>`、`sw <端子> <µs>` | サーボの角度、サーボのパルス幅（P0〜P4、P10） |
+| `dn` | デバイス名 |
 
-Melodies (`ml`): 0 dadadadum, 1 entertainer, 2 prelude, 3 ode, 4 nyan,
-5 ringtone, 6 funk, 7 blues, 8 birthday, 9 wedding, 10 funeral, 11 punchline,
-12 baddy, 13 chase, 14 ba ding, 15 wawawawaa, 16 jump up, 17 jump down,
-18 power up, 19 power down. Sound expressions (`se`): 0 giggle, 1 happy,
-2 hello, 3 mysterious, 4 sad, 5 slide, 6 soaring, 7 spring, 8 twinkle, 9 yawn.
+メロディー（`ml`）：0 dadadadum、1 entertainer、2 prelude、3 ode、4 nyan、5 ringtone、
+6 funk、7 blues、8 birthday、9 wedding、10 funeral、11 punchline、12 baddy、13 chase、
+14 ba ding、15 wawawawaa、16 jump up、17 jump down、18 power up、19 power down
+
+効果音（`se`）：0 giggle、1 happy、2 hello、3 mysterious、4 sad、5 slide、6 soaring、
+7 spring、8 twinkle、9 yawn
