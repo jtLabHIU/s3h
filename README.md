@@ -32,7 +32,8 @@ The second command downloads the Windows Electron executable if necessary;
 jtScratch's `start s3h` requires it even before the first Electron launch.
 The third command prepares the external applications described below. The fourth
 creates `jtS3H-win32-x64` containing jtS3H, its assets, the licenses of its
-external applications, and a copy of the existing Desktop build. It refuses to overwrite an existing output
+external applications, the micro:bit (UART) program with its hex files and
+notices (`microbit/jtscratch-uart`), and a copy of the existing Desktop build. It refuses to overwrite an existing output
 directory, including one left by a failed build; inspect and remove or move it
 yourself before retrying. It does not publish an installer.
 The package uses electron-builder with ASAR disabled and may rebuild native
@@ -316,8 +317,11 @@ micro:bit; the extension asks for the events of its event hats.
 
 The Scratch extension **micro:bit (UART)** needs the jtScratch micro:bit (UART)
 program on the micro:bit instead of the user's own program; see
-[microbit/jtscratch-uart](microbit/jtscratch-uart/README.md) for making its hex
-file and for the protocol. It offers the MakeCode functions that the standard
+[microbit/jtscratch-uart](microbit/jtscratch-uart/README.md) for its hex files
+(`jtscratch-uart-v2.hex` for a V2, built with MakeCode v7, and
+`jtscratch-uart-v1.hex` for a V1, built with MakeCode v4; see
+THIRD_PARTY_NOTICES.md there for the software in them), for rebuilding them and
+for the protocol. It offers the MakeCode functions that the standard
 services lack (light level, sound level and logo on a V2, music and sound
 expressions, LED brightness, the 3g/6g/8g gestures, pin pulls and touches) and
 answers a block when the micro:bit has finished it. jtS3H numbers each command,

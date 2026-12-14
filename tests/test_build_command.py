@@ -32,6 +32,11 @@ class BuildCommandTests(unittest.TestCase):
             (package / "LICENSE").write_text("license")
             (self.repo / "asset" / f"{name}.exe").write_bytes(name.encode())
         (self.repo / "packages/ffplay/README.txt").write_text("info")
+        self.microbit = self.repo / "microbit/jtscratch-uart"
+        (self.microbit / "licenses").mkdir(parents=True)
+        for name in ("jtscratch-uart-v1.hex", "jtscratch-uart-v2.hex", "README.md", "THIRD_PARTY_NOTICES.md",
+                     "licenses/Apache-2.0.txt", "main.ts"):
+            (self.microbit / name).write_text(name)
         self.desktop = self.root / "desktop output"
         self.desktop.mkdir()
         (self.desktop / "Scratch 3.exe").write_bytes(b"desktop")
@@ -88,6 +93,10 @@ fi
         self.assertTrue((self.output / "packages/ffplay/README.txt").is_file())
         self.assertFalse(list((self.output / "packages").rglob("*.exe")))
         self.assertFalse((self.output / "asset").exists())
+        # The micro:bit (UART) program comes with its hex files, notices and sources.
+        for name in ("jtscratch-uart-v1.hex", "jtscratch-uart-v2.hex", "THIRD_PARTY_NOTICES.md",
+                     "licenses/Apache-2.0.txt", "main.ts"):
+            self.assertEqual((self.output / "microbit/jtscratch-uart" / name).read_text(), name)
         marker = self.output / "marker"
         marker.write_text("existing")
         result = self.build()
@@ -96,6 +105,13 @@ fi
         result = self.build("--overwrite")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(marker.exists())
+
+    def test_rejects_missing_microbit_hex_before_packaging(self):
+        (self.microbit / "jtscratch-uart-v2.hex").unlink()
+        result = self.build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("microbit/jtscratch-uart/jtscratch-uart-v2.hex", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_rejects_mismatched_asset_before_packaging(self):
         (self.repo / "asset/ffplay.exe").write_bytes(b"wrong")

@@ -1,20 +1,36 @@
 # jtScratch micro:bit (UART) プログラム
 
 Scratchの拡張機能 **micro:bit (UART)** が、jtS3Hを通して動かすプログラムです。
-BluetoothのサービスはUARTだけを使います。V2には `main.ts`、V1には `main-v1.ts` を書き込みます。
-`pxt.json` は **No Pairing Required**（`"open": 1`）の設定を含みますが、下の手順のように
-新しいプロジェクトへ `main.ts` を貼り付ける場合は使われないため、設定画面で選びます。
+BluetoothのサービスはUARTだけを使います。
+
+## micro:bitへの書き込み
+
+このフォルダーのhexファイルを、micro:bitに書き込みます（USBでつなぎ、MICROBITドライブにコピーします）。
+USBハブを通すと書き込みに失敗することがあるので、PCに直接つなぎます。
+
+- micro:bit V2：`jtscratch-uart-v2.hex`
+- micro:bit V1：`jtscratch-uart-v1.hex`（V2に書き込んでも動きますが、V1と同じ制約になります）
+
+hexに含まれるソフトウェアのライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。
 
 ## hexファイルの作り方
 
-hexファイルは、MakeCodeのエディター（https://makecode.microbit.org/ ）で作ります。
+`main.ts` を変えたときは、hexファイルを作り直します。V1用は `make_v1.py` で `main-v1.ts` を作り直してから作ります
+（下の「micro:bit V1」）。エディターは版を指定して開きます。
+
+- V2用（`main.ts`）：https://makecode.microbit.org/v7 （v8以降は、Bluetoothと音楽を一緒に使うと070で止まる不具合があり、
+  v4ではコンパイルできません）
+- V1用（`main-v1.ts`）：https://makecode.microbit.org/v4 （この版で作って動作を確かめています）
 
 1. 新しいプロジェクトを作り、**拡張機能** から **bluetooth** を追加します。
    **radio**（無線）を外すか聞かれたら、外します。Bluetoothと無線は同時に使えません。
-2. **JavaScript** の画面に切り替え、中身をすべて、このフォルダーの `main.ts`（V2）または
-   `main-v1.ts`（V1）に置き換えます。エラーが出ていないことを確かめます。
+2. **JavaScript** の画面に切り替え、中身をすべて `main.ts`（V2用）または `main-v1.ts`（V1用）に置き換えます。
+   画面の下の「問題」が0件であることを確かめます（bluetoothを追加し忘れると、ここにエラーが出ます）。
 3. **プロジェクトの設定**（歯車）を開き、**No Pairing Required** を選びます（日本語の画面でも英語で表示されます）。
-4. hexファイルをダウンロードし、それぞれのmicro:bitに書き込みます。
+   `pxt.json` にもこの設定（`"open": 1`）がありますが、新しいプロジェクトに貼り付ける場合は使われません。
+4. プロジェクト名を `jtscratch-uart-v2`（または `-v1`）にして保存ボタンで保存し、このフォルダーの
+   `jtscratch-uart-v2.hex`（または `jtscratch-uart-v1.hex`）と置き換えます。
+5. 歯車の「説明」に表示されるエディターとランタイムの版が変わった場合は、THIRD_PARTY_NOTICES.mdの表を直します。
 
 起動すると、micro:bitに◇が0.5秒表示されます。V2では、Scratchが接続すると✓を、接続を切ると×を表示します。
 
