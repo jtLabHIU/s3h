@@ -84,6 +84,9 @@ const QUEUED_NOTIFICATIONS = ['microbitEvent'];
 const MAX_QUEUED_HEX = 64 * 8;
 /** a UART write carries up to 20 bytes */
 const UART_CHUNK = 20;
+/** the micro:bit (UART) program receives a line of up to 61 bytes with its newline; a longer line
+ *  stops it until it is reset */
+const MAX_UART_LINE = 61;
 /** the micro:bit (UART) program replies after a command finishes, such as a scrolled text, a melody
  *  or the compass calibration */
 const UART_TIMEOUT = 180000;
@@ -1071,6 +1074,10 @@ class jtWebSockRepeater{
         if(!body || /[\r\n]/.test(body)) throw new Error('A UART command must be one line.');
         const uart = this._uart;
         const id = String(uart.nextID);
+        const data = Buffer.from(`${id} ${body}\n`, 'latin1');
+        if(data.length > MAX_UART_LINE){
+            throw new Error(`A UART command must fit in ${MAX_UART_LINE} bytes with its number: ${body}`);
+        }
         uart.nextID = uart.nextID >= 9999 ? 1 : uart.nextID + 1;
         const reply = new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
@@ -1084,7 +1091,6 @@ class jtWebSockRepeater{
             };
             uart.waiting.set(id, {resolve: done(resolve), reject: done(reject)});
         });
-        const data = Buffer.from(`${id} ${body}\n`, 'latin1');
         const write = uart.writing.then(async () => {
             for(let offset = 0; offset < data.length; offset += UART_CHUNK){
                 await this._ble.write('uartRx', data.subarray(offset, offset + UART_CHUNK).toString('hex'));

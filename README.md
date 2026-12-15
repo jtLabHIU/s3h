@@ -326,7 +326,9 @@ services lack (light level, sound level and logo on a V2, music and sound
 expressions, LED brightness, the 3g/6g/8g gestures, pin pulls and touches) and
 answers a block when the micro:bit has finished it. jtS3H numbers each command,
 writes it to `uartRx` in 20-byte pieces one line after another, and matches the
-reply on `uartTx` by its number:
+reply on `uartTx` by its number. A line may be up to 61 bytes with its number and
+newline; the program stops taking commands until it is reset when it receives a
+longer one, so jtS3H refuses to send it:
 
 | Command | Reply message |
 |---|---|

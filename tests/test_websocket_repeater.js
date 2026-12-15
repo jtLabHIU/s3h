@@ -858,6 +858,14 @@ test('UART commands are written in 20-byte pieces and answered by ID', async t =
     assert.equal(text, `1 ${long}\n2 ac x\n`, 'lines are written whole, one after another');
     assert.deepEqual(await run('uart oops'), [false, 'unknown command']);
     assert.deepEqual(await run('uart two\nlines'), [false, 'A UART command must be one line.']);
+    // ID 4 is next: "4 " + 58 bytes + newline is 61 bytes, one more is refused without writing
+    const fits = `t ${'x'.repeat(56)}`;
+    assert.deepEqual(await run(`uart ${fits}`), [true, `got ${fits}`]);
+    const count = ble.calls.filter(call => call[0] === 'write').length;
+    assert.deepEqual(await run(`uart ${fits}y`),
+        [false, `A UART command must fit in 61 bytes with its number: ${fits}y`]);
+    assert.equal(ble.calls.filter(call => call[0] === 'write').length, count, 'a long line is not written');
+    assert.deepEqual(await run('uart hi'), [true, 'got hi'], 'the refused line takes no number');
 });
 
 test('UART events are queued and handed over once; a disconnect fails waiting commands', async t => {
