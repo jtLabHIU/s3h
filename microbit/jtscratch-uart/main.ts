@@ -28,10 +28,16 @@ let logoWatched = false
 let gesturesWatched: string[] = []
 
 // Send one whole line; fibers wait so that two lines never mix.
+// The V1 sends up to 20 bytes at a time over Bluetooth and drops the rest of a longer write,
+// so it sends a line in pieces of 20 bytes; each write waits until the piece is received.
 function send(line: string) {
     while (sending) basic.pause(1)
     sending = true
+    // V2 BEGIN
     bluetooth.uartWriteLine(line)
+    // V2 END
+//V1     const text = line + serial.NEW_LINE
+//V1     for (let k = 0; k < text.length; k += 20) bluetooth.uartWriteString(text.substr(k, 20))
     sending = false
 }
 

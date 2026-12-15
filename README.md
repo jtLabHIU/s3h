@@ -343,7 +343,10 @@ A micro:bit V1 has too little memory left with Bluetooth for the events, so it
 runs `main-v1.ts`, which has no events, no music and no V2 functions. The
 extension then polls the state of the buttons, the gesture and the touched pins
 (`st`) every frame while the project has the hats for them, and starts the hats
-on its changes.
+on its changes. It also cuts a text to 20 characters on a V1 (50 on a V2): with the state
+polled, a V1 stopped with error 020 on a text of 39 characters. `main-v1.ts`
+sends a reply in pieces of 20 bytes, because a V1 drops the rest of a longer
+Bluetooth write.
 
 With **No Pairing Required**, anyone nearby with a Bluetooth LE app can connect
 to a micro:bit, read its buttons and write to its LEDs. Only sensor values and
