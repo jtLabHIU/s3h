@@ -291,6 +291,14 @@ three Bluetooth services; enable only the services in use. An uncalibrated
 compass returns bearing `0` (V2) or an empty value (V1). Writing `1` to
 `magnetometerCalibration` starts calibration on a V2, but hangs a V1; calibrate
 a V1 on the device instead (for example with `input.calibrateCompass()`).
+
+`magnetometerData` holds the three axes in nT as signed 16-bit numbers, so an
+axis beyond about ±32.8 µT wraps around and arrives with a wrong sign and size.
+The Earth's field (about 50 µT) is enough for that in some orientations, and a
+nearby magnet more so, and the value does not tell whether it wrapped. The
+magnetic force block of **micro:bit (GATT)** is therefore only a rough guide;
+use **micro:bit (UART)** to measure it, whose program converts the force to µT
+on the micro:bit. The bearing is computed on the micro:bit and is not affected.
 Calibration is stored on the device and survives power cycles and reflashing.
 
 The Scratch extension **micro:bit (GATT)** works with the user's own MakeCode
