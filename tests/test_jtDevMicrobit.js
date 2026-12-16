@@ -39,6 +39,7 @@ function load() {
 
 function clientOf(Microbit) {
     const client = Object.create(Microbit.prototype);
+    client._handlers = {};
     client._services = {};
     client._characteristics = {};
     client._data = {};
@@ -396,6 +397,28 @@ test('unexpected disconnect calls onDisconnect once', () => {
     peripheral.emit('disconnect');
     peripheral.emit('disconnect');
     assert.deepEqual(reasons, ['micro:bit disconnected.']);
+});
+
+test('only the new session connects when a lost micro:bit is found again', () => {
+    const {Microbit, noble} = load();
+    const name = 'BBC micro:bit [test]';
+    let connects = 0;
+    const peripheral = new EventEmitter();
+    peripheral.advertisement = {localName: name};
+    peripheral.connect = callback => { connects++; callback(null); };
+    peripheral.discoverServices = (_uuids, callback) => callback(null, []);
+    noble.stopScanning = callback => callback(null);
+    const lost = new Microbit(name);
+    noble.emit('discover', peripheral);
+    assert.equal(connects, 1);
+    peripheral.emit('disconnect');
+    assert.deepEqual(noble.eventNames(), [], 'the lost session receives nothing more from noble');
+    const next = new Microbit(name);
+    noble.emit('discover', peripheral);
+    assert.equal(connects, 2);
+    assert.equal(lost._target, null);
+    assert.equal(next._target, peripheral);
+    assert.equal(peripheral.listenerCount('disconnect'), 1);
 });
 
 test('a connection with the adapter off fails with the adapter state', async () => {

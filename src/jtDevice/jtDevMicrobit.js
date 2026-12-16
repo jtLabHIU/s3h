@@ -1060,11 +1060,16 @@ class jtDevMicrobit{
             .map(([name]) => name);
     }
 
-    async close(stopAdapter = true){
-        this._closed = true;
+    // Stop receiving the events of noble, which outlives this session.
+    _stopListening(){
         for (const [event, handler] of Object.entries(this._handlers)) {
             noble.removeListener(event, handler);
         }
+    }
+
+    async close(stopAdapter = true){
+        this._closed = true;
+        this._stopListening();
         try {
             if (this._target && this._target.state === 'connected') {
                 await this._target.disconnectAsync();
@@ -1084,6 +1089,9 @@ class jtDevMicrobit{
                 const error = new Error('micro:bit disconnected.');
                 error.code = 'MICROBIT_DISCONNECTED';
                 this._fail(error);
+                // Otherwise this session would find the micro:bit again and connect to it
+                // together with the session that replaces this one.
+                this._stopListening();
                 this._discardDevice(error);
                 if (this.onDisconnect) this.onDisconnect(error);
             };
