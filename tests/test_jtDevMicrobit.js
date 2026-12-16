@@ -421,6 +421,63 @@ test('only the new session connects when a lost micro:bit is found again', () =>
     assert.equal(peripheral.listenerCount('disconnect'), 1);
 });
 
+test('after a failed write noble is not called until it reports the disconnect', async () => {
+    const {Microbit, noble} = load();
+    const name = 'BBC micro:bit [test]';
+    let disconnects = 0;
+    const peripheral = new EventEmitter();
+    Object.assign(peripheral, {
+        advertisement: {localName: name},
+        state: 'connected',
+        connect: callback => callback(null),
+        discoverServices: (_uuids, callback) => callback(null, []),
+        async disconnectAsync() { disconnects++; }
+    });
+    noble.stopScanning = callback => callback(null);
+    const lose = () => {
+        const client = new Microbit(name);
+        noble.emit('discover', peripheral);
+        const writes = [];
+        client._characteristics.uartRx = {write: (data, _noResponse, callback) => {
+            writes.push(data);
+            callback(new Error('status: 3'));
+        }};
+        return {client, writes};
+    };
+    const tick = () => new Promise(resolve => setImmediate(resolve));
+
+    // the next write and the close both wait, then find the link lost
+    const {client, writes} = lose();
+    await assert.rejects(client.write('uartRx', 1), /status: 3/);
+    const next = assert.rejects(client.write('uartRx', 2), /disconnected/);
+    await tick();
+    assert.deepEqual(writes, [1]);
+    peripheral.emit('disconnect');
+    await next;
+    assert.deepEqual(writes, [1]);
+
+    const other = lose();
+    await assert.rejects(other.client.write('uartRx', 1), /status: 3/);
+    const closing = other.client.close(false);
+    await tick();
+    assert.equal(disconnects, 0);
+    peripheral.emit('disconnect');
+    await closing;
+    assert.equal(disconnects, 0, 'noble has already cleaned up');
+});
+
+test('an error on a live link delays the next call only for a while', async () => {
+    const {Microbit} = load();
+    const client = clientOf(Microbit);
+    client._target = {};
+    client._operationFailed();
+    const started = Date.now();
+    client._characteristics.uartRx = {write: (_data, _noResponse, callback) => callback(null)};
+    assert.equal(await client.write('uartRx', 1), 0);
+    assert.ok(Date.now() - started >= 2900);
+    assert.equal(client._settling, null);
+});
+
 test('a connection with the adapter off fails with the adapter state', async () => {
     const {Microbit, noble} = load();
     noble.state = 'poweredOff';

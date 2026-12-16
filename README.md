@@ -258,6 +258,12 @@ first) sometimes failed with `micro:bit disconnected.` during setup, about 1 in
 previous link. When the micro:bit drops the link during setup, the host tries
 once more within the same connection timeout.
 
+When a link is lost, noble cleans up in a thread of its own and cancels the
+operation in flight (`status: 3`) before it reports the disconnect. A disconnect
+request in between made two threads clean up the same data and ended the host
+process with an access violation, so after a failed read, write or subscription
+the host waits for that report, up to 3 seconds, before it calls noble again.
+
 If Bluetooth is off, `scan` and `connect` fail after about 5 seconds with the
 adapter state (for example `poweredOff`). Turning Bluetooth off while connected
 reports a disconnect at once. After Bluetooth is turned off and on again, noble

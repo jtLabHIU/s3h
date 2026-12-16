@@ -941,6 +941,13 @@ const _GATT_PROFILE = {
     }
 }
 
+/**
+ * When the link is lost, noble on Windows cleans up in a thread of its own and cancels the operation in
+ * flight first. Calling noble before it has reported the disconnect makes two threads clean up the same
+ * data, which ends the process with an access violation, so wait for the report after an error (ms).
+ */
+const LINK_LOSS_WAIT = 3000;
+
 class jtDevMicrobit{
     constructor(targetName){
         if (!targetName) {
@@ -952,6 +959,9 @@ class jtDevMicrobit{
         this._characteristics = {};
         this._data = {};
         this._pendingOperations = new Set();
+        /** @member {?Promise} _settling - pending while a failed operation may mean a lost link */
+        this._settling = null;
+        this._settled = null;
         this._servicesDiscovered = false;
         this._discoveryPending = 0;
         this._error = null;
@@ -1006,7 +1016,23 @@ class jtDevMicrobit{
         console.error('micro:bit error:', error.message);
     }
 
+    // Hold the next calls to noble until the disconnect is reported, or until the link proves to be alive.
+    _operationFailed(){
+        if (this._settling || !this._target) return;
+        this._settling = new Promise(resolve => {
+            const timer = setTimeout(resolve, LINK_LOSS_WAIT);
+            this._settled = () => {
+                clearTimeout(timer);
+                resolve();
+            };
+        }).then(() => {
+            this._settling = null;
+            this._settled = null;
+        });
+    }
+
     _discardDevice(error){
+        if (this._settled) this._settled();
         for (const [name, characteristic] of Object.entries(this._characteristics)) {
             const state = this._data[name];
             if (state && state.listener) characteristic.removeListener('data', state.listener);
@@ -1070,6 +1096,7 @@ class jtDevMicrobit{
     async close(stopAdapter = true){
         this._closed = true;
         this._stopListening();
+        if (this._settling) await this._settling;
         try {
             if (this._target && this._target.state === 'connected') {
                 await this._target.disconnectAsync();
@@ -1158,6 +1185,7 @@ class jtDevMicrobit{
 
 
     async read(characteristic){
+        if (this._settling) await this._settling;
         if (this._error) throw this._error;
         if (this._closed) throw new Error('micro:bit is closed.');
         if(this._characteristics.hasOwnProperty(characteristic)){
@@ -1174,7 +1202,10 @@ class jtDevMicrobit{
                     this._characteristics[characteristic].read((error, data) => {
                         if (this._error) return fail(this._error);
                         if (this._closed) return fail(new Error('micro:bit is closed.'));
-                        if (error) return fail(error);
+                        if (error) {
+                            this._operationFailed();
+                            return fail(error);
+                        }
                         clearTimeout(timer);
                         this._pendingOperations.delete(fail);
                         resolve(data);
@@ -1193,6 +1224,7 @@ class jtDevMicrobit{
     }
 
     async write(characteristic, data){
+        if (this._settling) await this._settling;
         if (this._error) throw this._error;
         if (this._closed) throw new Error('micro:bit is closed.');
         if(this._characteristics.hasOwnProperty(characteristic)){
@@ -1210,7 +1242,10 @@ class jtDevMicrobit{
                     this._characteristics[characteristic].write(data, false, error => {
                         if (this._error) return fail(this._error);
                         if (this._closed) return fail(new Error('micro:bit is closed.'));
-                        if (error) return fail(error);
+                        if (error) {
+                            this._operationFailed();
+                            return fail(error);
+                        }
                         clearTimeout(timer);
                         this._pendingOperations.delete(fail);
                         resolve(0);
@@ -1230,6 +1265,7 @@ class jtDevMicrobit{
      * @param {string} characteristic
      */
     async subscribe(characteristic){
+        if (this._settling) await this._settling;
         if (this._error) throw this._error;
         if (this._closed) throw new Error('micro:bit is closed.');
         const target = this._characteristics[characteristic];
@@ -1250,8 +1286,12 @@ class jtDevMicrobit{
                 }, 5000);
                 target.subscribe(error => {
                     clearTimeout(timer);
-                    if (error) reject(error);
-                    else resolve();
+                    if (error) {
+                        this._operationFailed();
+                        reject(error);
+                    } else {
+                        resolve();
+                    }
                 });
             });
         }
