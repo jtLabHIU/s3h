@@ -350,10 +350,16 @@ melody or the compass calibration.
 
 A micro:bit V1 has too little memory left with Bluetooth for the events, so it
 runs `main-v1.ts`, which has no events, no music and no V2 functions. The
-extension then polls the state of the buttons, the gesture and the touched pins
-(`st`) every frame while the project has the hats for them, and starts the hats
-on its changes. It also cuts a text to 20 characters on a V1 (50 on a V2): with the state
-polled, a V1 stopped with error 020 on a text of 39 characters. `main-v1.ts`
+extension then polls the state of the buttons and the gesture (`st`)
+every frame while the project has the hats for them, and starts the hats on its
+changes. It also cuts a text to 20 characters on a V1 (50 on a V2): with the state
+polled, a V1 stopped with error 020 on a text of 39 characters. The light sensor
+(together with other commands) and the end of the compass calibration also stop
+a V1 with error 020, and a V1 hangs after some hundred commands when the pin touches
+are polled, so the extension refuses the light sensor, the compass and the pin
+touches on a V1. A V1 can also hang when a command arrives right after a reply,
+so the extension sends it one command at a time, 30 ms after the last reply.
+`main-v1.ts`
 sends a reply in pieces of 20 bytes, because a V1 drops the rest of a longer
 Bluetooth write.
 
