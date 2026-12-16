@@ -1092,17 +1092,17 @@ class jtWebSockRepeater{
             uart.waiting.set(id, {resolve: done(resolve), reject: done(reject)});
         });
         const write = uart.writing.then(async () => {
+            // A line that failed while it waited, such as on a disconnect, must not reach the next connection.
+            if(!uart.waiting.has(id)) return;
             for(let offset = 0; offset < data.length; offset += UART_CHUNK){
                 await this._ble.write('uartRx', data.subarray(offset, offset + UART_CHUNK).toString('hex'));
             }
         });
-        uart.writing = write.catch(() => {});
-        try{
-            await write;
-        }catch(error){
+        // Wait for the reply alone, so that a disconnect during the write fails the command at once.
+        uart.writing = write.catch(error => {
             const waiter = uart.waiting.get(id);
             if(waiter) waiter.reject(error);
-        }
+        });
         const value = await reply;
         if(value.startsWith('?')) throw new Error(value.slice(1) || 'micro:bit (UART) refused the command.');
         return value;

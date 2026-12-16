@@ -889,6 +889,36 @@ test('UART events are queued and handed over once; a disconnect fails waiting co
     assert.equal(repeater.isPollingRequest({target: 'microbit', command: 'uart t Hi'}), false);
 });
 
+test('a disconnect during a UART write fails every command at once and drops the waiting lines', async t => {
+    const ble = createBle();
+    const writes = [];
+    let finish;
+    ble.write = (characteristic, hex) => {
+        writes.push(Buffer.from(hex, 'hex').toString('latin1'));
+        return new Promise(resolve => { finish = resolve; });
+    };
+    const {repeater} = await createRepeater(t, {}, {ble});
+    const unhandled = [];
+    const onUnhandled = error => unhandled.push(error.message);
+    process.on('unhandledRejection', onUnhandled);
+    t.after(() => process.removeListener('unhandledRejection', onUnhandled));
+    const tick = () => new Promise(resolve => setImmediate(resolve));
+
+    const answers = [];
+    const pending = ['uart c', 'uart tm'].map(command => repeater.execMicrobitCommand({command})
+        .then(response => answers.push([response.result, response.message])));
+    await tick();
+    ble.emit('disconnected', {name: 'x', reason: 'micro:bit disconnected.'});
+    await tick();
+    await tick();
+    assert.deepEqual(unhandled, []);
+    assert.deepEqual(answers, Array(2).fill([false, 'micro:bit disconnected.']), 'without waiting for the write');
+    finish();
+    await Promise.all(pending);
+    await tick();
+    assert.deepEqual(writes, ['1 c\n'], 'the line that was waiting is not sent to the next connection');
+});
+
 test('micro:bit polling requests are answered without flooding the log', async t => {
     const ble = createBle();
     const {connect, logs} = await createRepeater(t, {}, {ble});
