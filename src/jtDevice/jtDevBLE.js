@@ -39,6 +39,9 @@ const UNSUBSCRIBED_WITH_UART = ['microbitEvent'];
 /** error code that jtDevMicrobit gives when the micro:bit drops the link */
 const DISCONNECTED = 'MICROBIT_DISCONNECTED';
 
+/** time for the response to reach the main process before this process ends (ms) */
+const EXIT_DELAY = 200;
+
 /**
  * BLE host: owns at most one micro:bit connection.
  * The transport is injected so that the logic can be tested without Electron.
@@ -89,7 +92,21 @@ class jtDevBLE{
             this._send({id, ok: true, result: await handler(params || {})});
         } catch (error) {
             this._send({id, ok: false, error: String(error && error.message || error)});
+            if (type === 'scan' || type === 'connect') this._renewWithoutAdapter();
         }
+    }
+
+    /**
+     * noble on Windows looks for an adapter only once when one is added, before it is ready, and
+     * stays "unsupported" for good. So when a scan or a connection fails in that state, end this
+     * process after the response; the host starts a fresh one, which finds an adapter added since.
+     */
+    _renewWithoutAdapter(){
+        const noble = this._watchedNoble;
+        if (!noble || noble.state !== 'unsupported' || this._exiting) return;
+        this._exiting = true;
+        console.log('No Bluetooth adapter; restarting the Bluetooth host to look for one again');
+        setTimeout(() => this._exit(0), EXIT_DELAY);
     }
 
     // Scanning and connecting both drive the adapter, so run only one at a time.

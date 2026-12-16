@@ -269,6 +269,22 @@ test('an adapter that is off from the start does not end the process until it ha
     assert.deepEqual(exits, [0]);
 });
 
+test('without an adapter the process ends after a failed connection, so that the next one looks again', async () => {
+    const fail = async state => {
+        const {host, sent, exits} = createHost({
+            waitReady: async () => { throw new Error(`Bluetooth adapter state: ${state}`); }
+        }, {state});
+        await host.handle({id: 1, type: 'connect', params: {name: NAME}});
+        await host.handle({id: 2, type: 'connect', params: {name: NAME}});
+        assert.deepEqual(sent.map(message => message.ok), [false, false]);
+        assert.deepEqual(exits, [], 'the response is sent first');
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return exits;
+    };
+    assert.deepEqual(await fail('unsupported'), [0]);
+    assert.deepEqual(await fail('poweredOff'), [], 'noble reports when an adapter is turned on');
+});
+
 test('noble is watched once even when it is loaded many times', async () => {
     const {host, noble} = createHost();
     host.probeNoble();

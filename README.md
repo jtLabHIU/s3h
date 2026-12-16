@@ -271,6 +271,9 @@ could no longer finish connecting and kept holding the micro:bit, which then
 stopped advertising until jtS3H was restarted; so the host process now ends when
 an adapter that has been on is turned off, and a fresh one is started about a
 second later. Turn Bluetooth on again and connect; jtS3H need not be restarted.
+noble also misses an adapter that is added or enabled later, so without an
+adapter (`unsupported`) each failed `scan` or `connect` starts a fresh host
+process, and the next one finds the adapter.
 
 Requests use target `microbit` and are not queued behind Tello commands.
 GATT values are relayed as hex strings and decoded by the client:
