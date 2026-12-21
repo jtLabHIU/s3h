@@ -139,6 +139,24 @@ Tello seems to stop a single motion after about 10 to 12 seconds, replying
 which moved only 1 to 2 m; the SDK guide does not explain this error). Keep each
 motion shorter than about 10 seconds: for example, at speed 10 cm/s, move at
 most 100 cm at a time. The default speed is 100 cm/s, the SDK maximum.
+Tello EDU (SDK 2.0) and RoboMaster TT (SDK 3.0; it replies `30` to `sdk?`)
+have commands that Tello (SDK 1.3) does not have: `stop`, `jump`, `mon`, `moff`,
+`mdirection`, `ap`, `sdk?`, `sn?`, and `go` and `curve` with a mission pad ID.
+Tello replies `unknown command` to them. After `command` succeeds, jtS3H asks
+`sdk?`; if Tello replies `unknown command`, jtS3H refuses these commands
+without sending them until the connection closes: they fail, and `replied` is
+false. Before `command`, or if Tello did not reply, they are sent. The states
+cannot tell: SDK 2.0 states lack the mission pad ID (`mid`) while the detection
+is disabled, as SDK 1.3 states do. Tello EDU has not been tested, as none is
+available; Tello and RoboMaster TT have been.
+`stop` is sent at once like `emergency`. On RoboMaster TT it pauses the current
+motion rather than cancelling it: the waiting command receives the `ok` to
+`stop` and succeeds, and the drone then replies `forced stop`. It replies both
+also when nothing moves, at times more than a second apart. `forced stop` is
+never taken as a reply to another command, but a late `ok` can be, so wait a
+few seconds after `stop` before the next command. A rotation sent after a
+paused one continued toward the heading of the paused one: after `cw 360` was
+paused, another `cw 360` stopped 360 degrees from where the first one started.
 The `wifi` and `ap` blocks send a Wi-Fi password; jtS3H and the helper show it
 as `***` in their logs, but the project file keeps it in the block as it is.
 Do not share a project with a password in these blocks.

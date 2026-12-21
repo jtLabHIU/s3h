@@ -1049,6 +1049,17 @@ test('replies that cannot belong to the command are skipped', async t => {
     assert.equal((await repeater.sendCommand({command: 'command'})).replied, false);
 });
 
+test('the late replies to stop do not reach the command waiting for a reply', async t => {
+    const {repeater} = await createRepeater(t);
+    const socket = attachTello(repeater, {
+        'cw 360': {later: ['forced stop', 'unknown command: stop', 'ok']},
+        'battery?': {later: ['forced stop', '58']}
+    });
+    assert.equal((await repeater.sendCommand({command: 'cw 360'})).message, 'ok');
+    assert.equal((await repeater.sendCommand({command: 'battery?'})).message, '58');
+    assert.deepEqual(socket.responseQue, []);
+});
+
 test('the wait for a reply depends on the command and ends when the device is disconnected', async t => {
     const {repeater} = await createRepeater(t);
     const socket = attachTello(repeater, {});

@@ -145,6 +145,11 @@ function replyTimeout(command){
  */
 function isUnrelatedReply(command, message){
     const reply = message.trim();
+    // `stop` is sent at once without a wait, and these replies name it. RoboMaster TT replies `ok` and
+    // then `forced stop`, more than a second apart at times, and Tello replies `unknown command: stop`.
+    if(/^(forced stop|unknown command: stop)$/i.test(reply)){
+        return true;
+    }
     if(command === 'command'){
         // Tello may send other data before it enters the command mode.
         return reply !== 'ok';
