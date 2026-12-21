@@ -90,6 +90,18 @@ function needsSdk2(command){
 }
 
 /**
+ * tell whether data from the Tello command port is a text reply of the SDK
+ *  - Tello sometimes sends binary data, such as `cc 18 01 b9 88 56 ...` before the `ok` to `command`.
+ *    Text replies are valid UTF-8 without control characters other than tabs and line breaks.
+ * @param {Buffer} data - data received from Tello
+ * @returns {boolean}
+ */
+function isTextReply(data){
+    const text = data.toString('utf8');
+    return Buffer.from(text, 'utf8').equals(data) && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text);
+}
+
+/**
  * tell whether a reply to `sdk?` means that Tello has only SDK 1.3
  *  - Tello EDU replies `20` and RoboMaster TT `30`. The states cannot tell: SDK 2.0 states lack
  *    `mid` (mission pad ID) while the detection is disabled, as SDK 1.3 states always do.
@@ -1592,6 +1604,12 @@ class jtWebSockRepeater{
             device.socket = socket;
             socket.responseQue = [];
             socket.on('message', msg => {
+                // Binary data is no reply to a command: log it in hexadecimal and do not queue it.
+                if(!isTextReply(msg)){
+                    this.log('discard non-text device data:', msg.subarray(0, 32).toString('hex'),
+                        `(${msg.length} bytes, +${Date.now() - socket.sentAt} ms)`);
+                    return;
+                }
                 const reply = msg.toString();
                 this.log('device reply:', reply.trim(), `(+${Date.now() - socket.sentAt} ms)`);
                 socket.responseQue.push(reply);

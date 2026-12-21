@@ -527,6 +527,31 @@ test('Wi-Fi loss closes both sockets and subsequent connect creates fresh socket
     assert.deepEqual(repeater._device.status.status, {});
 });
 
+test('binary data from Tello is logged in hexadecimal and never taken as a reply', async t => {
+    const {repeater, sockets} = await createConnectionRepeater(t);
+    const oldSocket = repeater._device.socket;
+    repeater._wifi.connectionState = {connected: false, network: {ssid: null, host: null, ip: null}};
+    repeater._wifi.event.emit('disconnected');
+    await waitFor(() => oldSocket.closed);
+    assert.equal((await repeater.connect({result: false}, 'test')).result, true);
+    const logs = [];
+    repeater.log = (...messages) => logs.push(messages.join(' '));
+    const socket = sockets[0];
+    assert.equal(repeater._device.socket, socket);
+    // seen before the `ok` to `command` on a real Tello, shown as `���V` when taken as text
+    const binary = Buffer.from('cc1801b98856', 'hex');
+    socket.emit('message', binary);
+    socket.emit('message', Buffer.from([0x6f, 0x6b, 0x00]));
+    socket.emit('message', Buffer.from('ok'));
+    socket.emit('message', Buffer.from('87\r\n'));
+    socket.emit('message', Buffer.from('テロ\tSSID'));
+    assert.deepEqual(socket.responseQue, ['ok', '87\r\n', 'テロ\tSSID']);
+    assert.match(logs[0], /^discard non-text device data: cc1801b98856 \(6 bytes, /);
+    assert.match(logs[1], /^discard non-text device data: 6f6b00 \(3 bytes, /);
+    socket.emit('message', Buffer.alloc(100, 0xcc));
+    assert.match(logs.at(-1), new RegExp(`^discard non-text device data: ${'cc'.repeat(32)} \\(100 bytes, `));
+});
+
 test('isAlive never closes the connection even if the host does not reply', async t => {
     const {repeater} = await createConnectionRepeater(t, {reachable: false});
     const {socket, status} = repeater._device;

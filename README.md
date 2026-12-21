@@ -125,6 +125,10 @@ which is true whenever Tello replied, even with an error. Tello replies do not
 name their command, and Tello can send more replies than expected (for example
 `error` and then `ok` to `land` on the ground), so leftover replies are
 discarded before each command, after an error, and on `reset`.
+Tello also sends binary data at times, for example before the `ok` to `command`
+just after the Wi-Fi connection. Data that is not text (not valid UTF-8, or with
+control characters other than tabs and line breaks) is never taken as a reply;
+the s3h console shows up to its first 32 bytes in hexadecimal.
 Tello commands run one at a time and never wait for another one, so that Tello
 does not move unexpectedly later: a command sent before the last one is finished
 fails at once. The exceptions are `land`, which runs after the current command,
@@ -168,6 +172,12 @@ shutdown stops that viewer (on Windows, only its owned process tree).
 Missing executables and spawn errors fail the request; subsequent player
 errors and nonzero exits are reported in the s3h console. A successful
 `streamon` response is not a guarantee that video packets are being received.
+The video uses the network: Tello sends it over UDP port 11111 to ffplay, and
+jtS3H receives the replies and the state of Tello. If no video window opens
+after `streamon`, allow `jtS3H.exe`, `resources\app\asset\ffplay.exe` (in the
+package) and the Windows `svchost.exe` in the Windows firewall and in the
+firewall of any security software on the PC. Security software has also been
+seen to block `svchost.exe` on UDP port 11111.
 ARP lookup uses the operating system's ARP cache to find a device IP by MAC
 address. It does not depend on the localized entry type, and an absent cache
 entry falls back to the configured target only when ping reports it alive.
