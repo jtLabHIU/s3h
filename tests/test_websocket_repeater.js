@@ -1158,6 +1158,54 @@ test('variables, Tello states and an emergency stop do not wait for a Tello comm
     await waitFor(() => replies[1]);
 });
 
+test('Tello (SDK 1.3) refuses the commands of SDK 2.0 and later without sending them', async t => {
+    const {repeater, connect} = await createRepeater(t, {}, {runSequencer: true});
+    const tello = {
+        'command': {now: ['ok']},
+        'sdk?': {now: ['unknown command: sdk?']},
+        'cw 90': {now: ['ok']}
+    };
+    const socket = attachTello(repeater, tello);
+    const client = await connect();
+    const replies = {};
+    client.on('message', message => { replies[JSON.parse(message).commID] = JSON.parse(message); });
+    let id = 0;
+    const run = async request => {
+        id += 1;
+        client.send(`${id}:tello:${request}`);
+        await waitFor(() => replies[id]);
+        return replies[id];
+    };
+    // Before `command`, which SDK Tello has is not known.
+    assert.equal((await run('async:stop')).result, true);
+    // `sdk?` after `command` tells it; the reply to `command` stays as it was.
+    assert.deepEqual([(await run('sync:command')).message, socket.sent.slice(-2)],
+        ['ok', ['command', 'sdk?']]);
+    const sent = socket.sent.length;
+    const refused = ['async:stop', 'sync:jump 0 0 50 30 0 m1 m2', 'sync:mon', 'sync:moff',
+        'sync:mdirection 2', 'sync:ap a b', 'sync:sdk?', 'sync:sn?', 'sync:go 0 0 50 30 m1',
+        'sync:curve 20 20 50 40 40 50 30 m-2'];
+    // A Tello command fails while another one runs, so send them one by one.
+    for (const request of refused) {
+        const {result, replied, message} = await run(request);
+        assert.deepEqual([result, replied, message],
+            [false, false, 'this Tello does not support the command (Tello EDU and RoboMaster TT only)'],
+            request);
+    }
+    assert.equal((await run('sync:cw 90')).result, true);
+    assert.deepEqual(socket.sent.slice(sent), ['cw 90']);
+    // Tello EDU and RoboMaster TT reply a version number.
+    tello['sdk?'] = {now: ['30']};
+    await run('sync:command');
+    assert.equal((await run('async:stop')).result, true);
+    assert.deepEqual(socket.sent.slice(-3), ['command', 'sdk?', 'stop']);
+    // Closing the connection forgets it.
+    tello['sdk?'] = {now: ['unknown command: sdk?']};
+    await run('sync:command');
+    await repeater._closeDeviceConnection();
+    assert.equal(repeater._device.sdk1, undefined);
+});
+
 test('reset discards the replies left over', async t => {
     const {repeater} = await createRepeater(t);
     const socket = attachTello(repeater, {});

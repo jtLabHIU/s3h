@@ -72,6 +72,34 @@ function isQuery(command){
     return command.trim().endsWith('?');
 }
 
+/** Tello commands of SDK 2.0 and later (Tello EDU, RoboMaster TT) that SDK 1.3 (Tello) does not have */
+const SDK2_COMMANDS = ['stop', 'jump', 'mon', 'moff', 'mdirection', 'ap', 'sdk?', 'sn?'];
+
+/**
+ * tell whether a Tello command needs SDK 2.0 or later (Tello EDU, RoboMaster TT)
+ * @param {string} command - Tello command
+ * @returns {boolean}
+ */
+function needsSdk2(command){
+    const words = command.trim().split(/\s+/);
+    if(SDK2_COMMANDS.includes(words[0])){
+        return true;
+    }
+    // `go` and `curve` with a mission pad ID such as `m1` as the last argument
+    return ['go', 'curve'].includes(words[0]) && /^m-?\d+$/.test(words[words.length - 1]);
+}
+
+/**
+ * tell whether a reply to `sdk?` means that Tello has only SDK 1.3
+ *  - Tello EDU replies `20` and RoboMaster TT `30`. The states cannot tell: SDK 2.0 states lack
+ *    `mid` (mission pad ID) while the detection is disabled, as SDK 1.3 states always do.
+ * @param {string} message - reply from Tello
+ * @returns {boolean}
+ */
+function isSdk1Reply(message){
+    return /^unknown command/i.test(message.trim());
+}
+
 // How long to wait for a reply (milliseconds). A motion replies after it is finished, so leave
 // time for the longest one (500 cm) at 20 cm/s; Scratch must wait longer than this.
 const MOTION_TIMEOUT = 30000;
@@ -661,12 +689,24 @@ class jtWebSockRepeater{
             response.type = 'notify'
         // command for tello
         }else if(request.target == 'tello'){
-            if(request.type == 'async'){
+            // Tello (SDK 1.3) replies `unknown command` only after a while, and a `stop` sent at once
+            // would be reported as sent; refuse the SDK 2.0 and later commands before sending them,
+            // once `sdk?` after `command` has told that Tello has only SDK 1.3.
+            if(request.type != 'status' && needsSdk2(request.command) &&
+                    this._device && this._device.sdk1 === true){
+                response.result = false;
+                response.replied = false;
+                response.message =
+                    'this Tello does not support the command (Tello EDU and RoboMaster TT only)';
+            }else if(request.type == 'async'){
                 response = await this.sendCommandAsync(request);
             }else if(request.type == 'status'){
                 response = await this.respondStatusCommand(request);
             }else{
                 response = await this.sendCommand(request);
+                if(request.command === 'command' && response.result){
+                    await this._readSdkVersion();
+                }
             }
         // command for Mesh
         } else if(request.target == 'mesh'){
@@ -899,6 +939,17 @@ class jtWebSockRepeater{
             message = await this.popResponse(socket, deadline - Date.now());
         }
         return message;
+    }
+
+    /**
+     * ask Tello for its SDK version after it entered the command mode, and keep whether it has
+     * only SDK 1.3; it is not known if Tello does not reply
+     */
+    async _readSdkVersion(){
+        const device = this._device;
+        const reply = await this.sendCommand({command: 'sdk?'});
+        device.sdk1 = reply.replied ? isSdk1Reply(reply.message) : undefined;
+        this.log('Tello SDK version:', reply.replied ? reply.message.trim() : 'unknown');
     }
 
     async sendCommandAsync(req){
@@ -1347,6 +1398,7 @@ class jtWebSockRepeater{
         const sockets = [device.socket, device.status].filter(Boolean);
         device.socket = undefined;
         device.status = undefined;
+        device.sdk1 = undefined;
         device.ip = '';
         const closing = sockets.map(socket => {
             socket.ready = false;
