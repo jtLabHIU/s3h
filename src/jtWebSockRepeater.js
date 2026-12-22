@@ -393,6 +393,10 @@ class jtWebSockRepeater{
         /** latest notification of each micro:bit characteristic as hex
          *  @type {Map<string, string>} _microbitNotified */
         this._microbitNotified = new Map();
+        /** failures of micro:bit commands already logged since the connection last changed: a project
+         *  may read a characteristic of a service that the program does not start every frame
+         *  @type {Set<string>} _microbitFailures */
+        this._microbitFailures = new Set();
         /** lines of the jtScratch micro:bit (UART) program: the partial line, the requests waiting
          *  for their replies by ID, the queued events and the write in progress */
         this._uart = {text: '', waiting: new Map(), events: [], nextID: 1, writing: Promise.resolve()};
@@ -411,6 +415,7 @@ class jtWebSockRepeater{
             this._ble.on('disconnected', message => {
                 this.log('micro:bit disconnected:', message.name, message.reason);
                 this._microbitNotified.clear();
+                this._microbitFailures.clear();
                 this._resetUart(new Error(message.reason || 'micro:bit disconnected.'));
             });
         }
@@ -1219,6 +1224,7 @@ class jtWebSockRepeater{
                 response.message = JSON.stringify(result.names);
             }else if(command == 'connect'){
                 this._microbitNotified.clear();
+                this._microbitFailures.clear();
                 this._resetUart(new Error('micro:bit reconnected.'));
                 const result = await this._ble.connect(argument);
                 response.result = true;
@@ -1226,6 +1232,7 @@ class jtWebSockRepeater{
             }else if(command == 'disconnect'){
                 const result = await this._ble.disconnect();
                 this._microbitNotified.clear();
+                this._microbitFailures.clear();
                 this._resetUart(new Error('micro:bit is not connected.'));
                 response.result = true;
                 response.message = result.disconnected ? 'disconnected' : 'not connected';
@@ -1263,7 +1270,12 @@ class jtWebSockRepeater{
                 response.message = 'OK';
             }
         }catch(e){
-            this.log('micro:bit command failed:', command, e.message);
+            // Log each failure once until the connection changes; the response still carries it.
+            const failure = `${command}: ${e.message}`;
+            if(!this._microbitFailures.has(failure)){
+                this._microbitFailures.add(failure);
+                this.log('micro:bit command failed:', command, e.message, '(not logged again until the connection changes)');
+            }
             response.result = false;
             response.message = e.message;
         }
@@ -1281,6 +1293,7 @@ class jtWebSockRepeater{
             this.log('micro:bit disconnect failed:', error.message);
         });
         this._microbitNotified.clear();
+        this._microbitFailures.clear();
     }
 
     async execMeshCommand(req){

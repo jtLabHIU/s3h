@@ -809,6 +809,28 @@ test('micro:bit read, write, status and scan relay hex and JSON', async t => {
     assert.deepEqual(ble.calls[0], ['scan', 3]);
 });
 
+test('a failed micro:bit command is logged once until the connection changes', async t => {
+    const ble = createBle();
+    const {repeater, logs} = await createRepeater(t, {}, {ble});
+    const run = async command => (await repeater.execMicrobitCommand({command})).message;
+    const failures = () => logs.filter(line => line.startsWith('micro:bit command failed:'));
+    await run('connect BBC micro:bit [gepit]');
+    for (let i = 0; i < 3; i++) {
+        assert.equal(await run('read missing'), 'Characteristic not ready: missing');
+    }
+    assert.equal(failures().length, 1);
+    ble.read = async () => { throw new Error('micro:bit is not connected.'); };
+    await run('read missing');
+    await run('read missing');
+    assert.equal(failures().length, 2, 'a different failure is logged once too');
+    ble.emit('disconnected', {name: 'x', reason: 'micro:bit disconnected.'});
+    await run('read missing');
+    assert.equal(failures().length, 3, 'logged again after the connection changes');
+    await run('connect BBC micro:bit [gepit]');
+    await run('read missing');
+    assert.equal(failures().length, 4);
+});
+
 test('micro:bit notifications are cached until the device disconnects', async t => {
     const ble = createBle();
     const {repeater} = await createRepeater(t, {}, {ble});
