@@ -108,7 +108,7 @@ To check every block of micro:bit (GATT) on a micro:bit V2, program it with
 [microbit/jtscratch-gatt-check](microbit/jtscratch-gatt-check/README.md), which starts all the
 standard Bluetooth services and sends the micro:bit's own readings as events,
 and open `tests/jtV2microbit-gatt-check.sb3`. The green flag asks for the name,
-connects and reads the values into the monitors; the keys run the other blocks
+connects, and the `m` key starts reading the values into the monitors; the keys run the other blocks
 (see the comment in the project), and the list `記録` shows the hats, the events,
 the keys pressed and each new response in order. `python3 -I
 tests/make_microbit_gatt_sb3.py tests` regenerates it.

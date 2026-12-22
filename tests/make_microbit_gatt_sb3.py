@@ -49,7 +49,7 @@ COLUMNS = [
 OTHER_VARIABLES = ["名前", "今の返答", "前の返答"]
 
 HELP = """micro:bit (GATT) の確認（V2、microbit/jtscratch-gatt-check のプログラム）
-緑の旗：名前を聞いて接続し、値の読み取りを始める
+緑の旗：名前を聞いて接続する（値の読み取りは m で始める）
 表示：1 文字  2 数（-12.5→7→1234）  3 アイコン（順に）  4 矢印（順に）
   5 LEDの模様  6 表示を消す  7/8/9 (2,2)を点灯/消灯/反転
   0 棒グラフ（0→256→512→768→1023、最大1023）
@@ -204,14 +204,14 @@ def build():
     for name, items in CYCLES.items():
         p.list(name, items)
 
-    # green flag: ask for the name, connect, and start reading
+    # green flag: ask for the name and connect; reading starts with the m key
     connect = p.ext("connect", {"NAME": p.txt(p.get("名前"))})
     p.script((20, 20), p.block("event_whenflagclicked"), [
         p.block("data_deletealloflist", fields={"LIST": p.list("記録")}),
         p.set("送った値", "0"),
         p.set("ロゴ回数", "0"),
         p.set("前の返答", ""),
-        p.set("読み取り", "オン"),
+        p.set("読み取り", "オフ"),
         p.block("sensing_askandwait", {"QUESTION": p.txt("micro:bitの名前（5文字）を入力してください")}),
         p.set("名前", p.block("sensing_answer")),
         p.log(p.join("接続: ", p.get("名前"))),
