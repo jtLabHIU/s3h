@@ -32,8 +32,9 @@ The second command downloads the Windows Electron executable if necessary;
 jtScratch's `start s3h` requires it even before the first Electron launch.
 The third command prepares the external applications described below. The fourth
 creates `jtS3H-win32-x64` containing jtS3H, its assets, the licenses of its
-external applications, the micro:bit (UART) program with its hex files and
-notices (`microbit/jtscratch-uart`), and a copy of the existing Desktop build. It refuses to overwrite an existing output
+external applications, the micro:bit (UART) and micro:bit (GATT) programs with
+their hex files and notices (`microbit/jtscratch-uart` and
+`microbit/jtscratch-gatt`), and a copy of the existing Desktop build. It refuses to overwrite an existing output
 directory, including one left by a failed build; inspect and remove or move it
 yourself before retrying. It does not publish an installer.
 The package uses electron-builder with ASAR disabled and may rebuild native
@@ -350,7 +351,12 @@ keeps it when reflashed; a V1 loses it and needs calibrating again.
 
 The Scratch extension **micro:bit (GATT)** works with the user's own MakeCode
 program and uses only the Bluetooth services that the program starts. Start the
-services for the blocks in use (MakeCode Bluetooth blocks):
+services for the blocks in use (MakeCode Bluetooth blocks), or start from
+[microbit/jtscratch-gatt](microbit/jtscratch-gatt/README.md):
+`jtscratch-gatt-v2.hex` starts them all on a V2, and `jtscratch-gatt-v1.hex`
+starts the LED and button services on a V1, which runs out of memory with three
+or more services. Both are built with the latest MakeCode; see
+THIRD_PARTY_NOTICES.md there for the software in them.
 
 | Blocks | MakeCode Bluetooth service |
 |---|---|

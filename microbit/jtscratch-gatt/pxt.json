@@ -1,0 +1,25 @@
+{
+    "name": "jtscratch-gatt",
+    "version": "0.0.1",
+    "description": "jtScratch micro:bit (GATT) program for the Scratch extension micro:bit (GATT) through jtS3H",
+    "dependencies": {
+        "core": "*",
+        "bluetooth": "*"
+    },
+    "files": [
+        "main.ts",
+        "README.md"
+    ],
+    "preferredEditor": "tsprj",
+    "yotta": {
+        "config": {
+            "microbit-dal": {
+                "bluetooth": {
+                    "open": 1,
+                    "whitelist": 0,
+                    "security_level": null
+                }
+            }
+        }
+    }
+}

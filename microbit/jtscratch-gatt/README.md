@@ -1,0 +1,83 @@
+# jtScratch micro:bit (GATT) プログラム
+
+Scratchの拡張機能 **micro:bit (GATT)** で使う、micro:bitの土台のプログラムです。
+拡張機能が使う標準のBluetoothサービスを開始するだけのプログラムで、書き込むだけでブロックが使えます。
+自分のプログラムに処理を加えて使うこともできます（下の「プログラムに処理を加える」）。
+
+## micro:bitへの書き込み
+
+このフォルダーのhexファイルを、micro:bitに書き込みます（USBでつなぎ、MICROBITドライブにコピーします）。
+USBハブを通すと書き込みに失敗することがあるので、PCに直接つなぎます。
+
+- micro:bit V2：`jtscratch-gatt-v2.hex`。6つのサービスをすべて開始し、イベント以外のすべてのブロックが使えます。
+- micro:bit V1：`jtscratch-gatt-v1.hex`。LEDとボタンのサービスだけを開始します（下の「micro:bit V1」）。
+
+起動すると◇が0.5秒表示されます。V2では、Scratchが接続すると✓を、接続を切ると×を表示します。
+
+hexに含まれるソフトウェアのライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。
+
+## サービスとブロック
+
+| ブロック | サービス（MakeCodeのブロック） | V2 | V1 |
+|---|---|---|---|
+| 文字・数・アイコン・矢印・模様・点灯・棒グラフ・流す間隔 | `bluetooth.startLEDService()` | ○ | ○ |
+| ボタン | `bluetooth.startButtonService()` | ○ | ○ |
+| ジェスチャー・加速度・傾き | `bluetooth.startAccelerometerService()` | ○ | － |
+| 方角・磁力・コンパスの校正 | `bluetooth.startMagnetometerService()` | ○ | － |
+| 温度 | `bluetooth.startTemperatureService()` | ○ | － |
+| 端子（デジタル・アナログ・サーボ） | `bluetooth.startIOPinService()` | ○ | － |
+| イベントの送受信 | なし（いつでも使える） | ○ | ○ |
+
+サービスを開始していないブロックを使うと、「micro:bitからの返答」に、そのサービスが有効でないことが表示されます。
+
+サーボ（SG90で確認）は、micro:bitを電池で動かしていると、サーボの電源を別の5Vにしても動かないことがありました。
+micro:bitをUSBで給電すると動きました（サーボの電源は、micro:bitの3Vでも別の5Vでも動きました）。
+サーボの電源を別にする場合は、GNDをmicro:bitとつなぎます。
+
+## micro:bit V1
+
+V1では、Bluetoothのサービスを3つ以上開始するとメモリーが足りなくなり、**020** を表示して止まります。
+`jtscratch-gatt-v1.hex`（`main-v1.ts`）は、LEDとボタンの2つだけを開始します。
+ほかのブロックを使うときは、`main-v1.ts` のサービスを、使うブロックに合わせて2つまでに変えてhexを作り直します
+（例：方角を使うならボタンと磁力計）。
+
+V1用は、接続・切断のときに✓・×を表示しません。プロジェクトにイベントのハットがあるとき、切断で×を表示すると
+メモリーが足りなくなり、020で止まったためです。処理を加えるときも、V1では空きメモリーがわずかなことに気をつけます。
+
+V1では、コンパスの校正はhexを書き込み直すと消えます。書き込み直したら、校正し直します。
+
+## プログラムに処理を加える
+
+イベントのブロックを使うときなどは、MakeCodeで `main.ts`（V2）または `main-v1.ts`（V1）に処理を加えます。
+イベントは、micro:bit側では `control.raiseEvent(ID, 値)` で送り、`control.onEvent(ID, 0, 処理)` で受け取ります。
+Scratchの「micro:bitからイベント [ID] を受け取ったとき」は、プロジェクトにあるハットの番号を拡張機能がmicro:bitに伝えて、
+そのイベントだけを受け取ります。
+
+V2で音楽（メロディーや効果音）を加えると、MakeCode v8以降では、Bluetoothと一緒に使ったときに **070** で止まることがあります
+（大元の不具合。pxt-microbitのissue 6629）。音楽を使う場合は、https://makecode.microbit.org/v7 で作ります。
+
+```ts
+// ロゴに触れたら、イベント9000を値1で送る（V2）
+input.onLogoEvent(TouchButtonEvent.Pressed, function () {
+    control.raiseEvent(9000, 1)
+})
+// Scratchからイベント9001が届いたら、その値を表示する
+control.onEvent(9001, 0, function () {
+    basic.showNumber(control.eventValue())
+})
+```
+
+## hexファイルの作り方
+
+`main.ts` または `main-v1.ts` を変えたときは、hexファイルを作り直します。
+エディターは https://makecode.microbit.org/ （最新版）を使います。
+
+1. 新しいプロジェクトを作り、**拡張機能** から **bluetooth** を追加します。
+   **radio**（無線）を外すか聞かれたら、外します。Bluetoothと無線は同時に使えません。
+2. **JavaScript** の画面に切り替え、中身をすべて `main.ts`（V2用）または `main-v1.ts`（V1用）に置き換えます。
+   画面の下の「問題」が0件であることを確かめます（bluetoothを追加し忘れると、ここにエラーが出ます）。
+3. **プロジェクトの設定**（歯車）を開き、**No Pairing Required** を選びます（日本語の画面でも英語で表示されます）。
+   `pxt.json` にもこの設定（`"open": 1`）がありますが、新しいプロジェクトに貼り付ける場合は使われません。
+4. プロジェクト名を `jtscratch-gatt-v2`（または `-v1`）にして保存ボタンで保存し、このフォルダーの
+   `jtscratch-gatt-v2.hex`（または `jtscratch-gatt-v1.hex`）と置き換えます。
+5. 歯車の「説明」に表示されるエディターとランタイムの版が変わった場合は、THIRD_PARTY_NOTICES.mdの表を直します。

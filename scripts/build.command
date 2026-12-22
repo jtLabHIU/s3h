@@ -15,7 +15,7 @@ if [ "$#" -gt 1 ] || { [ "$#" -gt 0 ] && [[ "$1" == --* ]]; }; then
 fi
 desktop_dir="${1:-$repo_dir/../scratch-desktop/dist/win-unpacked}"
 output_dir="$repo_dir/jtS3H-win32-x64"
-microbit_dir="$repo_dir/microbit/jtscratch-uart"
+microbit_dir="$repo_dir/microbit"
 packager="$script_dir/package-windows.ps1"
 
 # Compare files by SHA-256; cmp is very slow on Windows drives under WSL.
@@ -58,12 +58,15 @@ if [ ! -s "$repo_dir/packages/ffplay/README.txt" ]; then
     echo "Error: ffplay README is missing. Prepare external applications first." >&2
     exit 1
 fi
-# The micro:bit (UART) program is shipped as hex files built with MakeCode, with their notices.
-for name in jtscratch-uart-v1.hex jtscratch-uart-v2.hex README.md THIRD_PARTY_NOTICES.md licenses/Apache-2.0.txt; do
-    if [ ! -s "$microbit_dir/$name" ]; then
-        echo "Error: micro:bit (UART) program file is missing: microbit/jtscratch-uart/$name" >&2
-        exit 1
-    fi
+# The micro:bit (UART) and micro:bit (GATT) programs are shipped as hex files built with MakeCode,
+# with their notices. The check program (jtscratch-gatt-check) is for development and is not shipped.
+for program in jtscratch-uart jtscratch-gatt; do
+    for name in "$program-v1.hex" "$program-v2.hex" README.md THIRD_PARTY_NOTICES.md licenses/Apache-2.0.txt; do
+        if [ ! -s "$microbit_dir/$program/$name" ]; then
+            echo "Error: micro:bit program file is missing: microbit/$program/$name" >&2
+            exit 1
+        fi
+    done
 done
 
 # Run the installed packager with Windows Node.js from WSL or Git Bash.
@@ -136,15 +139,21 @@ for name in WiFiManager ffplay; do
         exit 1
     fi
 done
-# Put the micro:bit (UART) program, its hex files and notices where users can find them.
+# Put the micro:bit programs, their hex files and notices where users can find them.
 if [ -e "$output_dir/microbit" ] || [ -L "$output_dir/microbit" ]; then
     echo "Error: Unexpected microbit directory in build output: $output_dir/microbit" >&2
     exit 1
 fi
-if ! mkdir -p -- "$output_dir/microbit" || ! cp -R -- "$microbit_dir" "$output_dir/microbit/"; then
-    echo "Error: Could not copy the micro:bit (UART) program to $output_dir." >&2
+if ! mkdir -p -- "$output_dir/microbit"; then
+    echo "Error: Could not create $output_dir/microbit." >&2
     exit 1
 fi
+for program in jtscratch-uart jtscratch-gatt; do
+    if ! cp -R -- "$microbit_dir/$program" "$output_dir/microbit/"; then
+        echo "Error: Could not copy the micro:bit program $program to $output_dir." >&2
+        exit 1
+    fi
+done
 if ! cp -R -- "$desktop_dir" "$output_dir/win-unpacked"; then
     echo "Error: Could not assemble jtS3H in $output_dir." >&2
     exit 1
