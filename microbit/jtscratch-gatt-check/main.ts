@@ -15,9 +15,10 @@ const EVT_ECHO = 9000      // reply to 9001: the received value + 1
 const EVT_FROM_SCRATCH = 9001
 const EVT_LOGO = 9002      // logo touched: how many times
 const EVT_GESTURE = 9003   // gesture detected by the micro:bit (codes below)
-const EVT_PITCH = 9004     // pitch of input.rotation() + 1000, on a logo touch
-const EVT_ROLL = 9005      // roll of input.rotation() + 1000, on a logo touch
-const EVT_TEMP = 9006      // input.temperature() + 1000, on a logo touch
+const EVT_PITCH = 9004     // pitch of input.rotation() + 1000, on a request
+const EVT_ROLL = 9005      // roll of input.rotation() + 1000, on a request
+const EVT_TEMP = 9006      // input.temperature() + 1000, on a request
+const EVT_REQUEST = 9007   // from Scratch: send the readings above now
 // Event values are 0-65535, so signed readings are sent with 1000 added.
 const OFFSET = 1000
 
@@ -65,12 +66,17 @@ input.onGesture(Gesture.FreeFall, function () {
     control.raiseEvent(EVT_GESTURE, 8)
 })
 
-// On a logo touch, send the touch count and the micro:bit's own readings.
+// On a request from Scratch, send the micro:bit's own readings, so that the
+// micro:bit can be held still at any angle while they are compared.
+control.onEvent(EVT_REQUEST, 0, function () {
+    control.raiseEvent(EVT_PITCH, input.rotation(Rotation.Pitch) + OFFSET)
+    control.raiseEvent(EVT_ROLL, input.rotation(Rotation.Roll) + OFFSET)
+    control.raiseEvent(EVT_TEMP, input.temperature() + OFFSET)
+})
+
+// On a logo touch, send the touch count.
 let logoCount = 0
 input.onLogoEvent(TouchButtonEvent.Pressed, function () {
     logoCount += 1
     control.raiseEvent(EVT_LOGO, logoCount)
-    control.raiseEvent(EVT_PITCH, input.rotation(Rotation.Pitch) + OFFSET)
-    control.raiseEvent(EVT_ROLL, input.rotation(Rotation.Roll) + OFFSET)
-    control.raiseEvent(EVT_TEMP, input.temperature() + OFFSET)
 })

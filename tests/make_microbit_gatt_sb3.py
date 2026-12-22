@@ -1,7 +1,7 @@
 """Generate a Scratch 3 project that checks every block of micro:bit (GATT) on a micro:bit V2.
 
 The micro:bit runs the check program in microbit/jtscratch-gatt-check, which starts all the
-standard Bluetooth services and sends its own readings as events (9000-9006).
+standard Bluetooth services and sends its own readings as events (9000-9006, the readings on request 9007).
 Values are shown in the monitors; hats, events, key actions and new responses are
 appended to the list "記録" in the order they happen.
 """
@@ -58,7 +58,8 @@ HELP = """micro:bit (GATT) の確認（V2、microbit/jtscratch-gatt-check のプ
 端子（P0に出力、P1・P2を読む）：q デジタル1  w デジタル0
   e アナログ（1023→256→32→0）  p 周期0.2秒  o 周期20ミリ秒  v サーボ（0→90→180）
 イベント：n 9001を送る（9000で値+1が返る）
-  ロゴに触れると、9002 回数、9004/9005 ピッチ/ロール、9006 温度が届く
+  t 9007を送る（9004/9005/9006 でmicro:bitのピッチ/ロール/温度が届き、記録に拡張の値と並べて出る）
+  ロゴに触れると、9002 で回数が届く
   micro:bitのジェスチャーは 9003 で届き、記録に「micro:bit:」で出る
 その他：m 読み取りのオン/オフ  d 切断  g 再接続  r 記録を消す
 (mb) はmicro:bit自身の値（イベントの値から1000を引いたもの）"""
@@ -284,9 +285,15 @@ def build():
     event_hat(9002, [p.set("ロゴ回数", event_value())])
     gesture_name = p.block("data_itemoflist", {"INDEX": p.num(event_value())}, {"LIST": p.list("ジェスチャー名")})
     event_hat(9003, [p.log(p.join("micro:bit: ", gesture_name))])
-    event_hat(9004, [p.set("ピッチ(mb)", minus_offset())])
-    event_hat(9005, [p.set("ロール(mb)", minus_offset())])
-    event_hat(9006, [p.set("温度(mb)", minus_offset())])
+    # the micro:bit's reading on a request (t), logged with the extension's value read on its arrival
+    for event_id, name, label, reporter in (
+            (9004, "ピッチ(mb)", "ピッチ", lambda: p.ext("getRotation", {"ROTATION": p.menu("rotations", "pitch")})),
+            (9005, "ロール(mb)", "ロール", lambda: p.ext("getRotation", {"ROTATION": p.menu("rotations", "roll")})),
+            (9006, "温度(mb)", "温度", lambda: p.ext("getTemperature"))):
+        event_hat(event_id, [
+            p.set(name, minus_offset()),
+            p.log(p.join(f"{label} micro:bit: ", p.join(p.get(name), p.join(" / 拡張: ", reporter())))),
+        ])
 
     # keys: each logs what it does, then runs the block; placed in two columns
     place = {"x": 900, "y": 20}
@@ -335,6 +342,7 @@ def build():
     on_key("n", p.join("送信 9001: ", p.get("送った値")), [
         p.ext("sendEvent", {"ID": p.num(9001), "VALUE": p.num(p.get("送った値"))}),
     ], before=[p.block("data_changevariableby", {"VALUE": p.num(1)}, {"VARIABLE": p.var("送った値")})])
+    on_key("t", "→ micro:bitの値を問い合わせる", [p.ext("sendEvent", {"ID": p.num(9007), "VALUE": p.num(0)})])
     toggled = p.block("control_if_else", {
         "CONDITION": p.cond(reading_is_on()),
         "SUBSTACK": p.sub([p.set("読み取り", "オフ")]),
