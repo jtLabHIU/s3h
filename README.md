@@ -549,6 +549,9 @@ scratch 1/2 helper compatible
         - Words and strings are encoded in UTF-8.
     - `sensor-update "note" 60 "seconds" 0.1`
     - `broadcast "play note"`
+    - Scratch sends variable changes and broadcasts to jtS3H only while it hosts or has joined Mesh
+      (until the helper connection is lost), and jtS3H does not log them: a project may change
+      variables every frame.
     - [Scratch 2.0 Extension Protcol](https://en.scratch-wiki.info/w/images/ExtensionsDoc.HTTP-9-11.pdf)
 
 - Scratch3 /broadcast

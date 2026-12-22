@@ -516,7 +516,7 @@ class jtWebSockRepeater{
                         this.log('commSock accept a sequential command:', request.target, request.type, maskSecrets(request.command));
                         this._requestQue.push(request);
                     }else{
-                        if(!this.isPollingRequest(request)){
+                        if(!this.isQuietRequest(request)){
                             this.log('commSock accept an immediate command:', request.target, request.type, maskSecrets(request.command));
                         }
                         this.handleCommands(request).catch(error => {
@@ -693,9 +693,9 @@ class jtWebSockRepeater{
      * @param {WSRPacket} request
      */
     async handleCommands(request){
-        // Polling requests and sensor reads repeat many times a second and would flood the log;
-        // a failed micro:bit command is still logged by execMicrobitCommand.
-        const quiet = this.isPollingRequest(request);
+        // Polling requests, sensor reads and Mesh messages repeat many times a second and would
+        // flood the log; a failed micro:bit command is still logged by execMicrobitCommand.
+        const quiet = this.isQuietRequest(request);
         if(!quiet){
             this.log('handleCommand:', maskSecrets(request.command));
         }
@@ -743,11 +743,15 @@ class jtWebSockRepeater{
     }
 
     /**
-     * tell whether a request is repeated: Tello states or micro:bit notifications, status and reads
+     * tell whether a request is repeated and is not logged: Tello states, micro:bit notifications,
+     * status and reads, and the Mesh messages (`sensor-update` and `broadcast`) sent on every change
      * @param {WSRPacket} request
      * @returns {boolean}
      */
-    isPollingRequest(request){
+    isQuietRequest(request){
+        if(request.target == 'mesh'){
+            return !['start', 'connect', 'terminate'].includes(request.command.split(' ')[0]);
+        }
         return request.type == 'status' || request.target == 'microbit' &&
             (request.command == 'status' || request.command.startsWith('notified ') ||
                 request.command.startsWith('read ') || request.command.startsWith('uartread ') ||
@@ -1317,9 +1321,9 @@ class jtWebSockRepeater{
             const buf = Buffer.allocUnsafe(strbuf.length + 4);
             buf.writeInt32BE(strbuf.length);
             buf.write(req.command, 4);
-            this.log(buf);
+            // Mesh messages are not logged: a project may change variables every frame.
             if(this._mesh.connected){
-                this.log(await this._mesh.sock.write(buf));
+                await this._mesh.sock.write(buf);
                 response.result = true;
                 response.message = 'Mesh message: ' + req.command;
             }else{

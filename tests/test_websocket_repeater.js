@@ -909,9 +909,15 @@ test('UART events are queued and handed over once; a disconnect fails waiting co
     const response = await pending;
     assert.equal(response.result, false);
     assert.equal(response.message, 'micro:bit disconnected.');
-    assert.equal(repeater.isPollingRequest({target: 'microbit', command: 'uartread ac x'}), true);
-    assert.equal(repeater.isPollingRequest({target: 'microbit', command: 'uartevents'}), true);
-    assert.equal(repeater.isPollingRequest({target: 'microbit', command: 'uart t Hi'}), false);
+    assert.equal(repeater.isQuietRequest({target: 'microbit', command: 'uartread ac x'}), true);
+    assert.equal(repeater.isQuietRequest({target: 'microbit', command: 'uartevents'}), true);
+    assert.equal(repeater.isQuietRequest({target: 'microbit', command: 'uart t Hi'}), false);
+    // Mesh messages are sent on every change and are not logged; starting and joining are
+    assert.equal(repeater.isQuietRequest({target: 'mesh', command: 'sensor-update "a" "1"'}), true);
+    assert.equal(repeater.isQuietRequest({target: 'mesh', command: 'broadcast "go"'}), true);
+    for(const command of ['start', 'connect 192.0.2.1', 'terminate']){
+        assert.equal(repeater.isQuietRequest({target: 'mesh', command}), false);
+    }
 });
 
 test('a disconnect during a UART write fails every command at once and drops the waiting lines', async t => {
