@@ -103,6 +103,15 @@ monitors count presses of buttons A and B, and the bearing monitor shows the
 compass. The `k` key tells whether the compass is calibrated, `c` calibrates
 it, `r` resets the counts and `d` disconnects. `python3 -I tests/make_microbit_sb3.py tests` regenerates it.
 
+To check every block of micro:bit (GATT) on a micro:bit V2, program it with
+[microbit/jtscratch-gatt-check](microbit/jtscratch-gatt-check/README.md), which starts all the
+standard Bluetooth services and sends the micro:bit's own readings as events,
+and open `tests/jtV2microbit-gatt-check.sb3`. The green flag asks for the name,
+connects and reads the values into the monitors; the keys run the other blocks
+(see the comment in the project), and the list `記録` shows the hats, the events,
+the keys pressed and each new response in order. `python3 -I
+tests/make_microbit_gatt_sb3.py tests` regenerates it.
+
 Only the PC that hosts Mesh listens for connections, on TCP port 42001. Allow
 jtS3H in the Windows firewall on that PC, and also in the firewall of any
 security software such as ESET: it may drop the connection silently, so that
@@ -336,7 +345,8 @@ nearby magnet more so, and the value does not tell whether it wrapped. The
 magnetic force block of **micro:bit (GATT)** is therefore only a rough guide;
 use **micro:bit (UART)** to measure it, whose program converts the force to µT
 on the micro:bit. The bearing is computed on the micro:bit and is not affected.
-Calibration is stored on the device and survives power cycles and reflashing.
+Calibration is stored on the device and survives power cycles. A micro:bit V2
+keeps it when reflashed; a V1 loses it and needs calibrating again.
 
 The Scratch extension **micro:bit (GATT)** works with the user's own MakeCode
 program and uses only the Bluetooth services that the program starts. Start the
