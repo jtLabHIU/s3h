@@ -337,7 +337,9 @@ connect to it as well. A micro:bit V1 runs out of memory (error `020`) with
 three Bluetooth services; enable only the services in use. An uncalibrated
 compass returns bearing `0` (V2) or an empty value (V1). Writing `1` to
 `magnetometerCalibration` starts calibration on a V2, but hangs a V1; calibrate
-a V1 on the device instead (for example with `input.calibrateCompass()`).
+a V1 on the device before connecting (for example with `input.calibrateCompass()`
+on button A). A V1 calibrating while connected also hung, and then for a while
+failed to start after a reset until it was reflashed.
 
 `magnetometerData` holds the three axes in nT as signed 16-bit numbers, so an
 axis beyond about ±32.8 µT wraps around and arrives with a wrong sign and size.
@@ -346,8 +348,10 @@ nearby magnet more so, and the value does not tell whether it wrapped. The
 magnetic force block of **micro:bit (GATT)** is therefore only a rough guide;
 use **micro:bit (UART)** to measure it, whose program converts the force to µT
 on the micro:bit. The bearing is computed on the micro:bit and is not affected.
-Calibration is stored on the device and survives power cycles. A micro:bit V2
-keeps it when reflashed; a V1 loses it and needs calibrating again.
+Calibration is stored on the device and survives resets and power cycles. A
+micro:bit V2 keeps it when reflashed; a V1 lost it once and kept it another
+time, so check it after reflashing a V1. A USB cable plugged into the micro:bit
+shifts the bearing noticeably.
 
 The Scratch extension **micro:bit (GATT)** works with the user's own MakeCode
 program and uses only the Bluetooth services that the program starts. Start the
