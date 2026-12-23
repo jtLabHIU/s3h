@@ -68,7 +68,8 @@ HELP = """micro:bit (GATT) の確認（V2、microbit/jtscratch-gatt-check のプ
 class Project:
     """Build one sprite's blocks with readable ids and the stage's variables and lists."""
 
-    def __init__(self):
+    def __init__(self, ext=EXT):
+        self.extension = ext
         self.blocks = {}
         self.count = 0
         self.variables = {}
@@ -135,7 +136,7 @@ class Project:
         """An extension menu input: a shadow menu block, covered by a reporter if value is a block id."""
         def encode(parent):
             default = "0" if value in self.blocks else str(value)
-            shadow = self.block(f"{EXT}_menu_{name}", fields={name: [default, None]}, shadow=True)
+            shadow = self.block(f"{self.extension}_menu_{name}", fields={name: [default, None]}, shadow=True)
             self.blocks[shadow]["parent"] = parent
             if value in self.blocks:
                 self.blocks[value]["parent"] = parent
@@ -165,7 +166,7 @@ class Project:
     # --- common blocks ---
 
     def ext(self, opcode, inputs=None, fields=None):
-        return self.block(f"{EXT}_{opcode}", inputs, fields)
+        return self.block(f"{self.extension}_{opcode}", inputs, fields)
 
     def get(self, name):
         return self.block("data_variable", fields={"VARIABLE": self.var(name)})

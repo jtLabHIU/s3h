@@ -113,6 +113,16 @@ connects, and the `m` key starts reading the values into the monitors; the keys 
 the keys pressed and each new response in order. `python3 -I
 tests/make_microbit_gatt_sb3.py tests` regenerates it.
 
+To check every block of micro:bit (UART) on a micro:bit V1 or V2, program it with the shipped
+[microbit/jtscratch-uart](microbit/jtscratch-uart/README.md) hex for its version and open
+`tests/jtmicrobituart-check.sb3`. The green flag asks for the name and connects; the `m` key starts
+reading the values and the `j` key reading the pins (P0 is the output, P1 and P2 are read). The other
+keys run the other blocks (see the comment in the project), and the list `記録` shows the hats, the
+keys pressed and each new response in order. On a V1, the values that only a V2 has stay empty and
+their keys log the extension's answer that the block is for a V2. Turn off reading the pins before
+trying the pin touches, since reading a pin switches it out of touch sensing.
+`python3 -I tests/make_microbit_uart_sb3.py tests` regenerates it.
+
 Only the PC that hosts Mesh listens for connections, on TCP port 42001. Allow
 jtS3H in the Windows firewall on that PC, and also in the firewall of any
 security software such as ESET: it may drop the connection silently, so that
