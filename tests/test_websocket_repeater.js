@@ -1122,7 +1122,12 @@ test('the wait for a reply depends on the command and ends when the device is di
     for (const command of ['forward 500', 'land', 'command', 'speed 50', 'battery?']) {
         assert.equal((await repeater.sendCommand({command})).result, false);
     }
-    assert.deepEqual(waits, [30000, 30000, 10000, 10000, 3000]);
+    // The wait is the time left until the deadline, so it can be a few milliseconds shorter.
+    const expected = [30000, 30000, 10000, 10000, 3000];
+    assert.equal(waits.length, expected.length);
+    waits.forEach((wait, i) => {
+        assert.ok(wait <= expected[i] && wait > expected[i] - 100, `wait ${wait} for ${expected[i]}`);
+    });
 
     repeater.popResponse = popResponse;
     const started = Date.now();
