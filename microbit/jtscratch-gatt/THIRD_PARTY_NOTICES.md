@@ -22,13 +22,28 @@ MakeCodeでコンパイルしたものです。どちらもV1・V2両用のユ�
 | microbit-dal（V1のランタイム） | British Broadcasting Corporation | MIT | `licenses/microbit-dal-LICENSE.txt` |
 | mbed-classic（V1のランタイムが使うmbed） | ARM Limited | Apache-2.0 | `licenses/Apache-2.0.txt` |
 | nrf51-sdk（V1のランタイムが使うNordicのSDKの一部） | Nordic Semiconductor ASA、ARM Limited | NordicのBSD風のライセンス、Apache-2.0 | `licenses/nrf51-sdk-LICENSE.txt`、`licenses/nrf51-sdk-BSD-3clause-Nordic.txt`、`licenses/Apache-2.0.txt` |
-| SoftDevice（Bluetoothの基盤。V1はS110、V2はS113） | Nordic Semiconductor ASA | Nordicのライセンス | 下の注を参照 |
+| SoftDevice S110 8.0.0（V1のBluetoothの基盤） | Nordic Semiconductor ASA | S110/S120/S130 License Agreement（改変しないバイナリの再配布を認めるBSD風のライセンス） | `licenses/nRF51822-softdevice_nrf51822_licence_agreement.txt`（下の注を参照） |
+| SoftDevice S113 7.0.1（V2のBluetoothの基盤） | Nordic Semiconductor ASA | Nordicのライセンス（5条項） | `licenses/s113_nrf52_7.0.1_licence-agreement.txt` |
 
 ## Nordic Semiconductorのソフトウェアについての注意
 
-NordicのSDKのライセンス（`licenses/codal-microbit-nrf5sdk-LICENCE.txt`）は、Nordicの集積回路（micro:bitのチップは
-NordicのnRF51822・nRF52833）とともに使う場合に限って利用を認めています。バイナリで提供された部分の
-リバースエンジニアリング・逆コンパイル・改変・逆アセンブルは禁じられています。hexファイルはmicro:bitへの書き込みだけに使ってください。
+NordicのSDKのライセンス（`licenses/codal-microbit-nrf5sdk-LICENCE.txt`）とS113のライセンスは、Nordicの集積回路
+（micro:bitのチップはNordicのnRF51822・nRF52833）とともに使う場合に限って利用を認めています。S110のライセンスを含め、
+いずれもバイナリで提供された部分のリバースエンジニアリング・逆コンパイル・逆アセンブルを禁じており、S110・S113は改変も禁じています。
+hexファイルはmicro:bitへの書き込みだけに使い、hexの中のSoftDeviceを取り出したり変えたりしないでください。
 
-SoftDeviceのバイナリに付くライセンスの原文は、公開されているmicro:bitのランタイムのリポジトリでは
-見つけられませんでした。Nordicのライセンスの条件（上記）に従って扱います。
+### SoftDeviceのライセンスの原文
+
+hexに含まれるSoftDeviceは、V1の部分がS110 8.0.0、V2の部分がS113 7.0.1です。
+Nordicが配布するSoftDeviceのhexと、バイト単位で一致することを確かめました。
+
+- **S113 7.0.1**：NordicのnRF5 SDK 16.0.0に含まれる `components/softdevice/s113/hex/s113_nrf52_7.0.1_licence-agreement.txt` を
+  そのまま写しました。
+- **S110 8.0.0**：micro:bit V1のランタイム（microbit-dal）が使うBLEのライブラリ
+  （https://github.com/lancaster-university/nRF51822 。mbedのnRF51822を元にしたもの）に付くライセンス
+  （`softdevice_nrf51822_licence_agreement.txt`）に従って扱います。このライセンスは、改変しないバイナリの再配布を、
+  著作権表示と免責事項を文書に載せることを条件に認めています。S110のhex自体は、V1のビルドに使うyottaのターゲット
+  （https://github.com/lancaster-university/yotta-target-bbc-microbit-classic-gcc ）にあり、そこにはライセンスの文書がありません。
+- S110 8.0.0の公開時のライセンス（NordicのnRF51 SDK 10.0.0に含まれる `s110_nrf51_8.0.0_licence-agreement.txt`）は、
+  ライセンシーの製品に組み込んだ形での配布だけを認めるものでした。jtS3Hでは、mbed向けに後から出された上記のライセンスに
+  従って扱うことに決めています。
