@@ -1,7 +1,7 @@
 /**
- * @file jtDevice: micro:bit
+ * @file jtS3H: micro:bit
  *      jtDevMicrobit.js
- * @module ./jtDevice/jtDevMicrobit
+ * @module ./ble/jtDevMicrobit
  * @version 0.01.261208a
  * @author TANAHASHI, Jiro <jt@do-johodai.ac.jp>
  * @license MIT (see 'LICENSE' file)
@@ -11,7 +11,7 @@
  * process (jtDevBLE.js): a native noble crash must not take down s3h.
  */
 const noble = require('@abandonware/noble');
-const sleep = require('./jtSleep');
+const sleep = require('../jtSleep');
 
 /**
  * GATT profile

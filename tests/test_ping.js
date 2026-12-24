@@ -31,7 +31,7 @@ function setup(t, output, error = null, syncExec = () => {}, sleep = async () =>
 
     const mocks = {
         './jtShell': {syncExec},
-        './jtDevice/jtSleep': sleep,
+        './jtSleep': sleep,
         './jtDebugConsole': {logger: {log: () => {}}}
     };
     const originalLoad = Module._load;

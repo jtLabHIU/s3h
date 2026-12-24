@@ -9,18 +9,11 @@
 
 const {app, BrowserWindow, Menu, Tray} = require('electron');
 const path = require('path');
-const sleep = require('./jtDevice/jtSleep');
+const sleep = require('./jtSleep');
 
-//#ifdef(mblock_mod)
-//const mblock_mod = true;
-//const target = 'BBC micro:bit [zetit]';
-//const microbit = require('./jtDevice/jtDevBLE');
-//#else
-const mblock_mod = false;
 const WSR = require('./jtWebSockRepeater');
-//#endif
 // Bluetooth runs in a separate utility process started on first use.
-const BLEHost = require('./jtDevice/jtDevBLEHost');
+const BLEHost = require('./ble/jtDevBLEHost');
 
 const shell = require('./jtShell');
 // Do not depend on the directory from which the app was launched.
@@ -42,28 +35,24 @@ if(!app.requestSingleInstanceLock()){
 }
 
 async function startCommServ(){
-  if(mblock_mod){
-    repeater = new microbit(target);
-  }else{
-    bleHost = new BLEHost();
-    repeater = new WSR({
-      portComm: 5963,
-      app: app,
-      ble: bleHost
-    });
-    repeater.addDeviceInfo(
-        {
-            'name': 'D2D555',
-            'ssid': 'TELLO-D2D555',
-            'mac': 'D2D555',
-            'ip': '',   //192.168.10.1
-            'port': {'udp':8889},
-            'via': {'udp':8889},
-            'downstream': [{'udp':8890}, {'udp':11111}]
-        }
-    );
-    repeater.init();
-  }
+  bleHost = new BLEHost();
+  repeater = new WSR({
+    portComm: 5963,
+    app: app,
+    ble: bleHost
+  });
+  repeater.addDeviceInfo(
+      {
+          'name': 'D2D555',
+          'ssid': 'TELLO-D2D555',
+          'mac': 'D2D555',
+          'ip': '',   //192.168.10.1
+          'port': {'udp':8889},
+          'via': {'udp':8889},
+          'downstream': [{'udp':8890}, {'udp':11111}]
+      }
+  );
+  repeater.init();
   return;
 }
 
@@ -129,24 +118,22 @@ if(!app.terminating){
   startCommServ();
 }
 
-if(!mblock_mod){
-  if(process.env.JTS3H_MODE_DEVSERV === undefined || process.env.JTS3H_MODE_DEVSERV.trim() != 'true'){
-    let pathAdd = '..\\..\\';
-    const appDirectory = path.basename(app.getAppPath());
-    if(appDirectory.replace(/\r?\n/g, '').trim() === 's3h'){
-      pathAdd = 'jtS3H-win32-x64\\';
-    }
-    shell.exec('".\\' + pathAdd + 'win-unpacked\\Scratch 3.exe"', (error) => {
-      if(error){
-        console.log(error);
-      }
-      console.log('child process closed. start terminating');
-      app.quit();
-    });
-    console.log('".\\' + pathAdd + 'win-unpacked\\Scratch Desktop.exe" was invoked as jtScratch');
-  }else{
-    console.log('now waiting for connect jtScratch that running on webpack-dev-server');  
+if(process.env.JTS3H_MODE_DEVSERV === undefined || process.env.JTS3H_MODE_DEVSERV.trim() != 'true'){
+  let pathAdd = '..\\..\\';
+  const appDirectory = path.basename(app.getAppPath());
+  if(appDirectory.replace(/\r?\n/g, '').trim() === 's3h'){
+    pathAdd = 'jtS3H-win32-x64\\';
   }
+  shell.exec('".\\' + pathAdd + 'win-unpacked\\Scratch 3.exe"', (error) => {
+    if(error){
+      console.log(error);
+    }
+    console.log('child process closed. start terminating');
+    app.quit();
+  });
+  console.log('".\\' + pathAdd + 'win-unpacked\\Scratch Desktop.exe" was invoked as jtScratch');
+}else{
+  console.log('now waiting for connect jtScratch that running on webpack-dev-server');
 }
 
 if(app.terminating){

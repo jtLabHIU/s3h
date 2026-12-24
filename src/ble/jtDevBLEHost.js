@@ -1,7 +1,7 @@
 /**
- * @file jtDevice: supervisor of the Bluetooth LE host process
+ * @file jtS3H: supervisor of the Bluetooth LE host process
  *      jtDevBLEHost.js
- * @module ./jtDevice/jtDevBLEHost
+ * @module ./ble/jtDevBLEHost
  * @version 0.01.261208a
  * @author TANAHASHI, Jiro <jt@do-johodai.ac.jp>
  * @license MIT (see 'LICENSE' file)

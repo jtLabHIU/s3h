@@ -17,14 +17,14 @@ function load() {
     sleep.wait = async (_timeout, _interval, predicate) => predicate();
     const fakeRequire = name => {
         if (name === '@abandonware/noble') return noble;
-        if (name === './jtSleep') return sleep;
+        if (name === '../jtSleep') return sleep;
         if (name === 'http') {
             return {createServer: () => ({listen() { listens++; }})};
         }
         return require(name);
     };
     const mod = {exports: {}};
-    const filename = path.join(__dirname, '..', 'src', 'jtDevice', 'jtDevMicrobit.js');
+    const filename = path.join(__dirname, '..', 'src', 'ble', 'jtDevMicrobit.js');
     vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
         module: mod,
         exports: mod.exports,

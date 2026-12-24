@@ -283,8 +283,8 @@ vulnerabilities; the build is not yet validated for a safe public release.
 `@abandonware/noble` is installed as an alias of `@stoprocent/noble` and uses
 the Windows WinRT Bluetooth stack (`NOBLE_BINDINGS=win`); no driver change is
 needed. noble is loaded only in a separate Electron utility process
-(`src/jtDevice/jtDevBLE.js`), started on the first micro:bit request by
-`src/jtDevice/jtDevBLEHost.js`. If noble crashes (for example, an access
+(`src/ble/jtDevBLE.js`), started on the first micro:bit request by
+`src/ble/jtDevBLEHost.js`. If noble crashes (for example, an access
 violation when a link drops during a GATT subscription), only that process
 ends: pending micro:bit requests fail, a disconnect is reported, and the host
 process is restarted after a delay. Tello, Mesh and the WebSocket server keep
@@ -337,7 +337,7 @@ GATT values are relayed as hex strings and decoded by the client:
 | `notified <characteristic>` | latest notification of a subscribed characteristic as hex, or empty before the first one; for `microbitEvent`, every event (4 bytes each) queued since the last request, up to the latest 64, which are then cleared |
 | `forget <characteristic>` | `OK`; clears the cached notification so that a repeated value can be detected |
 
-Characteristic names follow `GATT_PROFILE` in `src/jtDevice/jtDevMicrobit.js`
+Characteristic names follow `GATT_PROFILE` in `src/ble/jtDevMicrobit.js`
 (for example `buttonAState`, `magnetometerBearing`, `ledText`). The micro:bit
 is disconnected when the last helper client disconnects.
 
@@ -466,8 +466,6 @@ copy with [jtScratch](https://github.com/jtLabHIU/jtScratch).
 - `node node_modules/electron/install.js` using Windows Node.js
 - modify `/node_modules/wifi-control/lib/win32.js` (see below)
 - `npm start`(invoke Scratch that compiled static) or `npm run devserv`(use Scratch that running on webpack-dev-server)
-
-see also `readme_scratch.md`
 
 ## modify wifi-control module
 - add `chcp 437 & ` into before `netsh` of line 69 & 163

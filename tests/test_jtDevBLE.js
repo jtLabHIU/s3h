@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {EventEmitter} = require('node:events');
 const test = require('node:test');
 
-const BLE = require('../src/jtDevice/jtDevBLE');
+const BLE = require('../src/ble/jtDevBLE');
 
 const NAME = 'BBC micro:bit [test]';
 

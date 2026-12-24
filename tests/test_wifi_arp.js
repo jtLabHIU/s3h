@@ -56,7 +56,7 @@ function setup(t, {output = arpOutput, arpError = null, pingResult = {alive: tru
                 return {error: null, stdout: '', stderr: ''};
             }
         },
-        './jtDevice/jtSleep': async ms => { elapsed += ms; },
+        './jtSleep': async ms => { elapsed += ms; },
         './jtNetUtil': NetUtil,
         './jtDebugConsole': {logger: {log: (...args) => logs.push(args)}}
     };

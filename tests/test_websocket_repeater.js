@@ -25,7 +25,7 @@ async function createRepeater(t, overrides = {}, {runSequencer = false, ble = nu
         './jtWiFi': class {
             constructor() { this.event = new EventEmitter(); }
         },
-        './jtDevice/jtSleep': Object.assign(delay, {
+        './jtSleep': Object.assign(delay, {
             wait: async (timeout, interval, predicate, terminate = async () => false) => {
                 for (let elapsed = 0; timeout === 0 || elapsed < timeout; elapsed += interval) {
                     await delay(interval);

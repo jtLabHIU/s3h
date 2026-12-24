@@ -15,7 +15,7 @@
 /** */
 
 const { syncExec } = require('./jtShell');
-const sleep = require('./jtDevice/jtSleep');
+const sleep = require('./jtSleep');
 const { logger } = require('./jtDebugConsole');
 const EventEmitter = require('events').EventEmitter;
 const os = require('os');

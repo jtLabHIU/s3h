@@ -5,7 +5,7 @@ const {EventEmitter, once} = require('node:events');
 const {PassThrough} = require('node:stream');
 const test = require('node:test');
 
-const BLEHost = require('../src/jtDevice/jtDevBLEHost');
+const BLEHost = require('../src/ble/jtDevBLEHost');
 
 const NAME = 'BBC micro:bit [test]';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
