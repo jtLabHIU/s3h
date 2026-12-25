@@ -942,6 +942,73 @@ test('UART events are queued and handed over once; a disconnect fails waiting co
     }
 });
 
+test('a micro:bit that stops sending over UART is checked with its version and reconnected', async t => {
+    const ble = createBle();
+    const unanswered = new Set(['ac x', 'hi']);
+    answerUart(ble, body => `got ${body}`);
+    const write = ble.write;
+    ble.write = async (characteristic, hex) => {
+        // A line that the stopped micro:bit takes but does not answer.
+        const body = Buffer.from(hex, 'hex').toString('latin1').replace(/^\d+ |\n$/g, '');
+        if (unanswered.has(body)) { ble.calls.push(['write', characteristic, hex]); return {written: hex.length / 2}; }
+        return write(characteristic, hex);
+    };
+    const {repeater, logs} = await createRepeater(t, {}, {ble});
+    repeater._uartTimeouts = {reply: 2000, stall: 30, probe: 30};
+    await ble.connect('BBC micro:bit [pogot]');
+    ble.calls.length = 0;
+
+    const response = await repeater.execMicrobitCommand({command: 'uartread ac x'});
+    assert.deepEqual([response.result, response.message],
+        [false, 'micro:bit (UART) stopped sending and was reconnected.']);
+    await waitFor(() => ble.calls.some(call => call[0] === 'connect'));
+    const lines = ble.calls.filter(call => call[0] === 'write')
+        .map(call => Buffer.from(call[2], 'hex').toString('latin1'));
+    assert.deepEqual(lines, ['1 ac x\n', '2 hi\n'], 'the version is asked once before reconnecting');
+    assert.deepEqual(ble.calls.filter(call => call[0] !== 'write'),
+        [['disconnect'], ['connect', 'BBC micro:bit [pogot]']]);
+    assert.ok(logs.some(line => line.includes('micro:bit (UART) stopped sending; reconnecting')));
+    assert.equal(ble.connectedName, 'BBC micro:bit [pogot]');
+});
+
+test('a long sensor read is not reconnected while the micro:bit answers its version', async t => {
+    // A compass read on a micro:bit that is not calibrated waits until the calibration ends,
+    // while the version is still answered at once.
+    const ble = createBle();
+    answerUart(ble, body => `got ${body}`);
+    const write = ble.write;
+    ble.write = async (characteristic, hex) => {
+        if (Buffer.from(hex, 'hex').toString('latin1').endsWith(' hd\n')) {
+            ble.calls.push(['write', characteristic, hex]);
+            return {written: hex.length / 2};
+        }
+        return write(characteristic, hex);
+    };
+    const {repeater} = await createRepeater(t, {}, {ble});
+    repeater._uartTimeouts = {reply: 300, stall: 30, probe: 100};
+    await ble.connect('BBC micro:bit [pogot]');
+    ble.calls.length = 0;
+
+    const response = await repeater.execMicrobitCommand({command: 'uartread hd'});
+    assert.deepEqual([response.result, response.message], [false, 'micro:bit (UART) did not reply: hd']);
+    const lines = ble.calls.filter(call => call[0] === 'write')
+        .map(call => Buffer.from(call[2], 'hex').toString('latin1'));
+    assert.equal(lines[0], '1 hd\n');
+    assert.equal(lines[1], '2 hi\n', 'the version is asked');
+    assert.deepEqual(ble.calls.filter(call => call[0] !== 'write'), [], 'and the micro:bit stays connected');
+});
+
+test('a UART command other than a sensor read does not check the micro:bit', async t => {
+    const ble = createBle();
+    const {repeater} = await createRepeater(t, {}, {ble});
+    repeater._uartTimeouts = {reply: 100, stall: 20, probe: 20};
+    await ble.connect('BBC micro:bit [pogot]');
+    ble.calls.length = 0;
+    const response = await repeater.execMicrobitCommand({command: 'uart t long text'});
+    assert.deepEqual([response.result, response.message], [false, 'micro:bit (UART) did not reply: t long text']);
+    assert.deepEqual(ble.calls.map(call => call[0]), ['write'], 'only the command is written');
+});
+
 test('a disconnect during a UART write fails every command at once and drops the waiting lines', async t => {
     const ble = createBle();
     const writes = [];

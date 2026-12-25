@@ -130,6 +130,13 @@ const MAX_UART_LINE = 61;
 /** the micro:bit (UART) program replies after a command finishes, such as a scrolled text, a melody
  *  or the compass calibration */
 const UART_TIMEOUT = 180000;
+/** the micro:bit V2 sometimes stops sending over UART for good while the link stays up (the runtime
+ *  waits for a confirmation that never comes) and starts again on a disconnect: when a sensor read
+ *  has waited this long and nothing came from the micro:bit meanwhile, ask it for its version */
+const UART_STALL_AFTER = 10000;
+/** the version comes back at once, also while a command such as the compass calibration runs; with
+ *  no answer by then, the micro:bit has stopped sending and is reconnected */
+const UART_PROBE_TIMEOUT = 5000;
 /** the queue keeps the latest 64 events of the micro:bit (UART) program */
 const MAX_UART_EVENTS = 64;
 
@@ -399,7 +406,11 @@ class jtWebSockRepeater{
         this._microbitFailures = new Set();
         /** lines of the jtScratch micro:bit (UART) program: the partial line, the requests waiting
          *  for their replies by ID, the queued events and the write in progress */
-        this._uart = {text: '', waiting: new Map(), events: [], nextID: 1, writing: Promise.resolve()};
+        this._uart = {text: '', waiting: new Map(), events: [], nextID: 1, writing: Promise.resolve(),
+            received: 0, probing: false, generation: 0};
+        /** how long a UART reply is awaited, when a read makes s3h check that the micro:bit still sends,
+         *  and how long the check waits (ms) */
+        this._uartTimeouts = {reply: UART_TIMEOUT, stall: UART_STALL_AFTER, probe: UART_PROBE_TIMEOUT};
         if(this._ble){
             this._ble.on('notification', message => {
                 if(message.characteristic === 'uartTx'){
@@ -1112,6 +1123,7 @@ class jtWebSockRepeater{
      */
     _receiveUart(hex){
         const uart = this._uart;
+        uart.received = Date.now();
         uart.text += Buffer.from(hex, 'hex').toString('latin1');
         const lines = uart.text.split('\n');
         uart.text = lines.pop();
@@ -1139,15 +1151,61 @@ class jtWebSockRepeater{
         uart.waiting.clear();
         uart.text = '';
         uart.events = [];
+        uart.generation++;
+    }
+
+    /**
+     * a sensor read has waited long: unless something came from the micro:bit meanwhile, ask it for
+     * its version, and reconnect it when that is not answered either
+     */
+    async _checkUartStall(){
+        const uart = this._uart;
+        if(uart.probing || Date.now() - uart.received < this._uartTimeouts.stall) return;
+        uart.probing = true;
+        const generation = uart.generation;
+        let stalled = false;
+        try{
+            await this._uartRequest('hi', {timeout: this._uartTimeouts.probe});
+        }catch(error){
+            // Only an unanswered check on the same connection means that the micro:bit stopped sending.
+            stalled = error.unanswered === true && generation === uart.generation;
+        }finally{
+            uart.probing = false;
+        }
+        if(stalled) await this._reconnectStalledUart();
+    }
+
+    /**
+     * reconnect a micro:bit that stopped sending over UART: a disconnect starts its sending again;
+     * the commands waiting for their replies fail
+     */
+    async _reconnectStalledUart(){
+        const name = this._ble.connectedName;
+        if(!name) return;
+        this.log('micro:bit (UART) stopped sending; reconnecting:', name);
+        this._microbitNotified.clear();
+        this._microbitFailures.clear();
+        this._resetUart(new Error('micro:bit (UART) stopped sending and was reconnected.'));
+        try{
+            await this._ble.disconnect();
+            await this._ble.connect(name);
+            this.log('micro:bit (UART) reconnected:', name);
+        }catch(error){
+            this.log('micro:bit (UART) reconnect failed:', error.message);
+        }
     }
 
     /**
      * send one command line to the micro:bit (UART) program and wait for its reply;
      * lines are written one after another in 20-byte pieces so that they never mix
      * @param {string} body command and arguments, without the ID
+     * @param {object} [options]
+     * @param {boolean} [options.read] a sensor read, which answers at once: one waiting long makes s3h
+     *  check that the micro:bit still sends
+     * @param {number} [options.timeout] how long the reply is awaited (ms)
      * @returns {Promise<string>} the reply; a reply starting with '?' is an error
      */
-    async _uartRequest(body){
+    async _uartRequest(body, {read = false, timeout = this._uartTimeouts.reply} = {}){
         if(!body || /[\r\n]/.test(body)) throw new Error('A UART command must be one line.');
         const uart = this._uart;
         const id = String(uart.nextID);
@@ -1159,10 +1217,17 @@ class jtWebSockRepeater{
         const reply = new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 uart.waiting.delete(id);
-                reject(new Error(`micro:bit (UART) did not reply: ${body}`));
-            }, UART_TIMEOUT);
+                clearTimeout(stall);
+                const error = new Error(`micro:bit (UART) did not reply: ${body}`);
+                error.unanswered = true;
+                reject(error);
+            }, timeout);
+            const stall = read ? setTimeout(() => {
+                this._checkUartStall().catch(error => this.log('micro:bit (UART) check failed:', error.message));
+            }, this._uartTimeouts.stall) : null;
             const done = action => value => {
                 clearTimeout(timer);
+                clearTimeout(stall);
                 uart.waiting.delete(id);
                 action(value);
             };
@@ -1257,7 +1322,7 @@ class jtWebSockRepeater{
                 response.message = this._microbitNotified.get(argument) || '';
                 if(QUEUED_NOTIFICATIONS.includes(argument)) this._microbitNotified.delete(argument);
             }else if(command == 'uart' || command == 'uartread'){
-                response.message = await this._uartRequest(argument);
+                response.message = await this._uartRequest(argument, {read: command == 'uartread'});
                 response.result = true;
             }else if(command == 'uartevents'){
                 response.result = true;
