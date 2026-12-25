@@ -416,14 +416,19 @@ A reply is awaited for up to 180 seconds, long enough for a scrolled text, a
 melody or the compass calibration.
 
 A micro:bit V2 sometimes stops sending over UART for good while the link stays
-up, and starts again on a disconnect (seen with the values read while a long text
-scrolled and the micro:bit was moved by hand). When a `uartread` has waited 10
-seconds and nothing came from the micro:bit meanwhile, jtS3H sends `hi`, which the
-program answers at once even during a long command such as the compass
-calibration. Without an answer within 5 seconds, jtS3H reconnects the micro:bit
-(it shows ✖ and then ✓), and the commands that were waiting fail. While it
-reconnects, `status` still answers connected and new commands wait for the
-reconnection, so that the extension does not see a disconnect.
+up, and starts again on a disconnect. With the values read all the time, this
+happened every minute or so, also with the micro:bit left still, on two V2s and on
+battery or USB power, while the micro:bit (GATT) extension ran without a break at
+the same place. Use micro:bit (GATT) for a V2 over Bluetooth for now.
+
+When a `uartread` has waited 10 seconds and nothing came from the micro:bit
+meanwhile, jtS3H sends `hi`, which the program answers at once. Without an answer
+within 5 seconds, jtS3H reconnects the micro:bit (it shows ✖ and then ✓), and the
+commands that were waiting fail. While it reconnects, `status` still answers
+connected and new commands wait for the reconnection, so that the extension does
+not see a disconnect. The program does not answer `hi` during the compass
+calibration either, so the micro:bit is reconnected during the calibration too, and
+it may need a reset afterwards.
 
 A micro:bit V1 has too little memory left with Bluetooth for the events, so it
 runs `main-v1.ts`, which has no events, no music and no V2 functions. The

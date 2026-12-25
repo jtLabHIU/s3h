@@ -134,8 +134,8 @@ const UART_TIMEOUT = 180000;
  *  waits for a confirmation that never comes) and starts again on a disconnect: when a sensor read
  *  has waited this long and nothing came from the micro:bit meanwhile, ask it for its version */
 const UART_STALL_AFTER = 10000;
-/** the version comes back at once, also while a command such as the compass calibration runs; with
- *  no answer by then, the micro:bit has stopped sending and is reconnected */
+/** the version comes back at once; with no answer by then, the micro:bit has stopped sending and is
+ *  reconnected (the program does not answer during the compass calibration either) */
 const UART_PROBE_TIMEOUT = 5000;
 /** the queue keeps the latest 64 events of the micro:bit (UART) program */
 const MAX_UART_EVENTS = 64;

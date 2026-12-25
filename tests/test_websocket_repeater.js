@@ -1020,8 +1020,8 @@ test('a micro:bit that cannot be reconnected after it stopped sending is disconn
 });
 
 test('a long sensor read is not reconnected while the micro:bit answers its version', async t => {
-    // A compass read on a micro:bit that is not calibrated waits until the calibration ends,
-    // while the version is still answered at once.
+    // A read that waits long while the version is still answered at once does not mean that
+    // the micro:bit stopped sending.
     const ble = createBle();
     answerUart(ble, body => `got ${body}`);
     const write = ble.write;
