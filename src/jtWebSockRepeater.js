@@ -411,6 +411,10 @@ class jtWebSockRepeater{
         /** how long a UART reply is awaited, when a read makes s3h check that the micro:bit still sends,
          *  and how long the check waits (ms) */
         this._uartTimeouts = {reply: UART_TIMEOUT, stall: UART_STALL_AFTER, probe: UART_PROBE_TIMEOUT};
+        /** while a micro:bit that stopped sending is reconnected: its name and the reconnection, which
+         *  the client does not see as a disconnect
+         *  @type {?{name: string, done: Promise}} _uartReconnecting */
+        this._uartReconnecting = null;
         if(this._ble){
             this._ble.on('notification', message => {
                 if(message.characteristic === 'uartTx'){
@@ -1181,17 +1185,25 @@ class jtWebSockRepeater{
      */
     async _reconnectStalledUart(){
         const name = this._ble.connectedName;
-        if(!name) return;
+        if(!name || this._uartReconnecting) return;
         this.log('micro:bit (UART) stopped sending; reconnecting:', name);
         this._microbitNotified.clear();
         this._microbitFailures.clear();
         this._resetUart(new Error('micro:bit (UART) stopped sending and was reconnected.'));
+        const done = (async () => {
+            try{
+                await this._ble.disconnect();
+                await this._ble.connect(name);
+                this.log('micro:bit (UART) reconnected:', name);
+            }catch(error){
+                this.log('micro:bit (UART) reconnect failed:', error.message);
+            }
+        })();
+        this._uartReconnecting = {name, done};
         try{
-            await this._ble.disconnect();
-            await this._ble.connect(name);
-            this.log('micro:bit (UART) reconnected:', name);
-        }catch(error){
-            this.log('micro:bit (UART) reconnect failed:', error.message);
+            await done;
+        }finally{
+            this._uartReconnecting = null;
         }
     }
 
@@ -1283,6 +1295,11 @@ class jtWebSockRepeater{
         const argument = space < 0 ? '' : line.slice(space + 1).trim();
 
         try{
+            // A command waits for the reconnection of a micro:bit that stopped sending instead of failing;
+            // the status and the queued events and notifications are answered at once.
+            if(this._uartReconnecting && !['status', 'uartevents', 'notified', 'forget'].includes(command)){
+                await this._uartReconnecting.done;
+            }
             if(command == 'scan'){
                 const result = await this._ble.scan(argument ? Number(argument) : 5);
                 response.result = true;
@@ -1303,9 +1320,11 @@ class jtWebSockRepeater{
                 response.message = result.disconnected ? 'disconnected' : 'not connected';
             }else if(command == 'status'){
                 response.result = true;
+                // A reconnection after the micro:bit stopped sending is not a disconnect for the client.
+                const reconnecting = this._uartReconnecting;
                 response.message = JSON.stringify({
-                    connected: Boolean(this._ble.connectedName),
-                    name: this._ble.connectedName,
+                    connected: Boolean(this._ble.connectedName || reconnecting),
+                    name: this._ble.connectedName || (reconnecting && reconnecting.name),
                     host: this._ble.running
                 });
             }else if(command == 'read'){

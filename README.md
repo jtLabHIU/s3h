@@ -421,7 +421,9 @@ scrolled and the micro:bit was moved by hand). When a `uartread` has waited 10
 seconds and nothing came from the micro:bit meanwhile, jtS3H sends `hi`, which the
 program answers at once even during a long command such as the compass
 calibration. Without an answer within 5 seconds, jtS3H reconnects the micro:bit
-(it shows ✖ and then ✓), and the commands that were waiting fail.
+(it shows ✖ and then ✓), and the commands that were waiting fail. While it
+reconnects, `status` still answers connected and new commands wait for the
+reconnection, so that the extension does not see a disconnect.
 
 A micro:bit V1 has too little memory left with Bluetooth for the events, so it
 runs `main-v1.ts`, which has no events, no music and no V2 functions. The

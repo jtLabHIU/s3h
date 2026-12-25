@@ -971,6 +971,54 @@ test('a micro:bit that stops sending over UART is checked with its version and r
     assert.equal(ble.connectedName, 'BBC micro:bit [pogot]');
 });
 
+test('the client sees no disconnect while a micro:bit that stopped sending is reconnected', async t => {
+    const ble = createBle();
+    answerUart(ble, body => `got ${body}`);
+    const write = ble.write;
+    let stopped = true;
+    ble.write = async (characteristic, hex) => {
+        if (stopped) { ble.calls.push(['write', characteristic, hex]); return {written: hex.length / 2}; }
+        return write(characteristic, hex);
+    };
+    const {repeater} = await createRepeater(t, {}, {ble});
+    repeater._uartTimeouts = {reply: 2000, stall: 30, probe: 30};
+    await ble.connect('BBC micro:bit [pogot]');
+    // The reconnection waits until the test lets it finish.
+    let connected;
+    const connect = ble.connect;
+    ble.connect = async name => {
+        await new Promise(resolve => { connected = resolve; });
+        return connect(name);
+    };
+    const status = async () => JSON.parse((await repeater.execMicrobitCommand({command: 'status'})).message);
+
+    const stalled = repeater.execMicrobitCommand({command: 'uartread ac x'});
+    await waitFor(() => repeater._uartReconnecting);
+    stopped = false;
+    assert.deepEqual((await stalled).message, 'micro:bit (UART) stopped sending and was reconnected.');
+    await waitFor(() => connected);
+    assert.deepEqual(await status(), {connected: true, name: 'BBC micro:bit [pogot]', host: true},
+        'connected while reconnecting');
+    const waiting = repeater.execMicrobitCommand({command: 'uartread ac y'});
+    connected();
+    const response = await waiting;
+    assert.deepEqual([response.result, response.message], [true, 'got ac y'], 'a command waits for the reconnection');
+    assert.equal(repeater._uartReconnecting, null);
+});
+
+test('a micro:bit that cannot be reconnected after it stopped sending is disconnected', async t => {
+    const ble = createBle();
+    ble.write = async (characteristic, hex) => { ble.calls.push(['write', characteristic, hex]); return {written: 1}; };
+    const {repeater, logs} = await createRepeater(t, {}, {ble});
+    repeater._uartTimeouts = {reply: 2000, stall: 30, probe: 30};
+    await ble.connect('BBC micro:bit [pogot]');
+    ble.connect = async () => { throw new Error('micro:bit not found'); };
+    await repeater.execMicrobitCommand({command: 'uartread ac x'});
+    await waitFor(() => logs.some(line => line.includes('micro:bit (UART) reconnect failed: micro:bit not found')));
+    const status = JSON.parse((await repeater.execMicrobitCommand({command: 'status'})).message);
+    assert.equal(status.connected, false);
+});
+
 test('a long sensor read is not reconnected while the micro:bit answers its version', async t => {
     // A compass read on a micro:bit that is not calibrated waits until the calibration ends,
     // while the version is still answered at once.
