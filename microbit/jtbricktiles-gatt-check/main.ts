@@ -1,4 +1,4 @@
-// jtScratch micro:bit (GATT) check program for a micro:bit V2.
+// jtBrickTiles micro:bit (GATT) check program for a micro:bit V2.
 // Starts every standard Bluetooth service that the micro:bit (GATT) blocks use,
 // and sends the micro:bit's own readings to Scratch as events, so that they can
 // be compared with the values that the extension computes.

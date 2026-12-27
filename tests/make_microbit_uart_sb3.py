@@ -1,6 +1,6 @@
 """Generate a Scratch 3 project that checks every block of micro:bit (UART) on a micro:bit V1 or V2.
 
-The micro:bit runs the shipped program (microbit/jtscratch-uart-v1.hex or -v2.hex).
+The micro:bit runs the shipped program (microbit/jtbricktiles-uart-v1.hex or -v2.hex).
 Values are shown in the monitors; hats, key actions and new responses are appended to
 the list "記録" in the order they happen. The blocks that only a V2 has are read only on a V2;
 on a V1, their keys show the extension's answer ("V2だけ") in the log.
@@ -337,7 +337,7 @@ def build():
         ],
         "monitors": monitors,
         "extensions": [EXT],
-        "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": "jtScratch micro:bit (UART) check generator"},
+        "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": "jtBrickTiles micro:bit (UART) check generator"},
     }
     return project, assets
 

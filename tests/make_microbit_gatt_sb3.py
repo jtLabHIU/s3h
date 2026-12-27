@@ -1,6 +1,6 @@
 """Generate a Scratch 3 project that checks every block of micro:bit (GATT) on a micro:bit V2.
 
-The micro:bit runs the check program in microbit/jtscratch-gatt-check, which starts all the
+The micro:bit runs the check program in microbit/jtbricktiles-gatt-check, which starts all the
 standard Bluetooth services and sends its own readings as events (9000-9006, the readings on request 9007).
 Values are shown in the monitors; hats, events, key actions and new responses are
 appended to the list "記録" in the order they happen.
@@ -48,7 +48,7 @@ COLUMNS = [
 ]
 OTHER_VARIABLES = ["名前", "今の返答", "前の返答"]
 
-HELP = """micro:bit (GATT) の確認（V2、microbit/jtscratch-gatt-check のプログラム）
+HELP = """micro:bit (GATT) の確認（V2、microbit/jtbricktiles-gatt-check のプログラム）
 緑の旗：名前を聞いて接続する（値の読み取りは m で始める）
 表示：1 文字  2 数（-12.5→7→1234）  3 アイコン（順に）  4 矢印（順に）
   5 LEDの模様  6 表示を消す  7/8/9 (2,2)を点灯/消灯/反転
@@ -396,7 +396,7 @@ def build():
         ],
         "monitors": monitors,
         "extensions": [EXT],
-        "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": "jtScratch micro:bit (GATT) check generator"},
+        "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": "jtBrickTiles micro:bit (GATT) check generator"},
     }
     return project, assets
 

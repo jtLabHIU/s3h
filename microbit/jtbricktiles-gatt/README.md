@@ -1,4 +1,4 @@
-# jtScratch micro:bit (GATT) プログラム
+# jtBrickTiles micro:bit (GATT) プログラム
 
 Scratchの拡張機能 **micro:bit (GATT)** で使う、micro:bitの土台のプログラムです。
 拡張機能が使う標準のBluetoothサービスを開始するだけのプログラムで、書き込むだけでブロックが使えます。
@@ -9,8 +9,8 @@ Scratchの拡張機能 **micro:bit (GATT)** で使う、micro:bitの土台のプ
 このフォルダーのhexファイルを、micro:bitに書き込みます（USBでつなぎ、MICROBITドライブにコピーします）。
 USBハブを通すと書き込みに失敗することがあるので、PCに直接つなぎます。
 
-- micro:bit V2：`jtscratch-gatt-v2.hex`。6つのサービスをすべて開始し、イベント以外のすべてのブロックが使えます。
-- micro:bit V1：`jtscratch-gatt-v1.hex`。LEDとボタンのサービスだけを開始します（下の「micro:bit V1」）。
+- micro:bit V2：`jtbricktiles-gatt-v2.hex`。6つのサービスをすべて開始し、イベント以外のすべてのブロックが使えます。
+- micro:bit V1：`jtbricktiles-gatt-v1.hex`。LEDとボタンのサービスだけを開始します（下の「micro:bit V1」）。
 
 起動すると◇が0.5秒表示されます。V2では、Scratchが接続すると✓を、接続を切ると×を表示します。
 
@@ -37,7 +37,7 @@ micro:bitをUSBで給電すると動きました（サーボの電源は、micro
 ## micro:bit V1
 
 V1では、Bluetoothのサービスを3つ以上開始するとメモリーが足りなくなり、**020** を表示して止まります。
-`jtscratch-gatt-v1.hex`（`main-v1.ts`）は、LEDとボタンの2つだけを開始します。
+`jtbricktiles-gatt-v1.hex`（`main-v1.ts`）は、LEDとボタンの2つだけを開始します。
 ほかのブロックを使うときは、`main-v1.ts` のサービスを、使うブロックに合わせて2つまでに変えてhexを作り直します
 （例：方角を使うならボタンと磁力計）。
 
@@ -50,7 +50,7 @@ V1では、「micro:bitからイベント [ID] を受け取ったとき」のハ
 
 | 開始するサービス | 接続できたイベントのハットの数 |
 | --- | --- |
-| LEDとボタン（`jtscratch-gatt-v1.hex`） | 6つ（7つ以上は未確認） |
+| LEDとボタン（`jtbricktiles-gatt-v1.hex`） | 6つ（7つ以上は未確認） |
 | 温度と端子 | 6つ（7つ以上は未確認） |
 | 加速度と磁力計 | 3つ（4つで020） |
 
@@ -112,6 +112,6 @@ control.onEvent(9001, 0, function () {
    画面の下の「問題」が0件であることを確かめます（bluetoothを追加し忘れると、ここにエラーが出ます）。
 3. **プロジェクトの設定**（歯車）を開き、**No Pairing Required** を選びます（日本語の画面でも英語で表示されます）。
    `pxt.json` にもこの設定（`"open": 1`）がありますが、新しいプロジェクトに貼り付ける場合は使われません。
-4. プロジェクト名を `jtscratch-gatt-v2`（または `-v1`）にして保存ボタンで保存し、このフォルダーの
-   `jtscratch-gatt-v2.hex`（または `jtscratch-gatt-v1.hex`）と置き換えます。
+4. プロジェクト名を `jtbricktiles-gatt-v2`（または `-v1`）にして保存ボタンで保存し、このフォルダーの
+   `jtbricktiles-gatt-v2.hex`（または `jtbricktiles-gatt-v1.hex`）と置き換えます。
 5. 歯車の「説明」に表示されるエディターとランタイムの版が変わった場合は、THIRD_PARTY_NOTICES.mdの表を直します。

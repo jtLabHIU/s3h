@@ -131,9 +131,9 @@ if(process.env.JTS3H_MODE_DEVSERV === undefined || process.env.JTS3H_MODE_DEVSER
     console.log('child process closed. start terminating');
     app.quit();
   });
-  console.log('".\\' + pathAdd + 'win-unpacked\\Scratch Desktop.exe" was invoked as jtScratch');
+  console.log('".\\' + pathAdd + 'win-unpacked\\Scratch Desktop.exe" was invoked as jtBrickTiles');
 }else{
-  console.log('now waiting for connect jtScratch that running on webpack-dev-server');
+  console.log('now waiting for connect jtBrickTiles that running on webpack-dev-server');
 }
 
 if(app.terminating){

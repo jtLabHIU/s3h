@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class BuildCommandTests(unittest.TestCase):
-    PROGRAMS = ("jtscratch-uart", "jtscratch-gatt")
+    PROGRAMS = ("jtbricktiles-uart", "jtbricktiles-gatt")
 
     @staticmethod
     def program_files(program):
@@ -45,8 +45,8 @@ class BuildCommandTests(unittest.TestCase):
             for name in self.program_files(program):
                 (self.microbit / program / name).write_text(name)
         # The check program stays in the repository.
-        (self.microbit / "jtscratch-gatt-check").mkdir()
-        (self.microbit / "jtscratch-gatt-check/main.ts").write_text("check")
+        (self.microbit / "jtbricktiles-gatt-check").mkdir()
+        (self.microbit / "jtbricktiles-gatt-check/main.ts").write_text("check")
         self.desktop = self.root / "desktop output"
         self.desktop.mkdir()
         (self.desktop / "Scratch 3.exe").write_bytes(b"desktop")

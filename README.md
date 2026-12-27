@@ -13,7 +13,7 @@ branches:
 The current build uses an existing Windows `scratch-desktop` production build
 and does not rebuild or modify scratch-editor or scratch-desktop. Place `s3h`
 and `scratch-desktop` as siblings on a Windows-accessible filesystem, with an
-existing `scratch-desktop/dist/win-unpacked`. The jtScratch `build dist`
+existing `scratch-desktop/dist/win-unpacked`. The jtBrickTiles `build dist`
 command produces that Desktop output and assembles jtS3H as well.
 
 In a Windows shell with Node.js and npm available, and WSL or Git Bash's
@@ -29,19 +29,19 @@ npm run dist
 The first command downloads and installs dependencies and changes `node_modules`
 and possibly `package-lock.json`. Do not reuse Linux `node_modules` for Windows.
 The second command downloads the Windows Electron executable if necessary;
-jtScratch's `start s3h` requires it even before the first Electron launch.
+jtBrickTiles's `start s3h` requires it even before the first Electron launch.
 The third command prepares the external applications described below. The fourth
 creates `jtS3H-win32-x64` containing jtS3H, its assets, the licenses of its
 external applications, the micro:bit (UART) and micro:bit (GATT) programs with
-their hex files and notices (`microbit/jtscratch-uart` and
-`microbit/jtscratch-gatt`), and a copy of the existing Desktop build. It refuses to overwrite an existing output
+their hex files and notices (`microbit/jtbricktiles-uart` and
+`microbit/jtbricktiles-gatt`), and a copy of the existing Desktop build. It refuses to overwrite an existing output
 directory, including one left by a failed build; inspect and remove or move it
 yourself before retrying. It does not publish an installer.
 The package uses electron-builder with ASAR disabled and may rebuild native
 dependencies, changing `node_modules`.
 
 `bash scripts/build.command --overwrite <desktop-output-directory>` explicitly selects
-an existing unpacked Desktop and allows replacing the jtS3H output. jtScratch
+an existing unpacked Desktop and allows replacing the jtS3H output. jtBrickTiles
 uses this form for `build s3h` and `build dist`; `npm run dist` without
 arguments retains the no-overwrite behavior.
 If the existing output is running, packaging stops without changing it; close
@@ -105,7 +105,7 @@ compass. The `k` key tells whether the compass is calibrated, `c` calibrates
 it, `r` resets the counts and `d` disconnects. `python3 -I tests/make_microbit_sb3.py tests` regenerates it.
 
 To check every block of micro:bit (GATT) on a micro:bit V2, program it with
-[microbit/jtscratch-gatt-check](microbit/jtscratch-gatt-check/README.md), which starts all the
+[microbit/jtbricktiles-gatt-check](microbit/jtbricktiles-gatt-check/README.md), which starts all the
 standard Bluetooth services and sends the micro:bit's own readings as events,
 and open `tests/jtV2microbit-gatt-check.sb3`. The green flag asks for the name,
 connects, and the `m` key starts reading the values into the monitors; the keys run the other blocks
@@ -114,7 +114,7 @@ the keys pressed and each new response in order. `python3 -I
 tests/make_microbit_gatt_sb3.py tests` regenerates it.
 
 To check every block of micro:bit (UART) on a micro:bit V1 or V2, program it with the shipped
-[microbit/jtscratch-uart](microbit/jtscratch-uart/README.md) hex for its version and open
+[microbit/jtbricktiles-uart](microbit/jtbricktiles-uart/README.md) hex for its version and open
 `tests/jtmicrobituart-check.sb3`. The green flag asks for the name and connects; the `m` key starts
 reading the values and the `j` key reading the pins (P0 is the output, P1 and P2 are read). The other
 keys run the other blocks (see the comment in the project), and the list `記録` shows the hats, the
@@ -296,7 +296,7 @@ later write stalls the device. The magnetometer data and bearing, notified
 every 20 ms by default (about 100 notifications a second together), are not
 subscribed; read them instead. `microbitEvent` notifies only the events that a
 client asks for by writing `clientRequirements`. On a micro:bit with the UART
-service, `microbitEvent` is left unsubscribed: the jtScratch micro:bit (UART)
+service, `microbitEvent` is left unsubscribed: the jtBrickTiles micro:bit (UART)
 program does not use it, and subscribing to it makes a micro:bit V1 run out of
 memory (error 020) on its first UART command.
 
@@ -366,8 +366,8 @@ shifts the bearing noticeably.
 The Scratch extension **micro:bit (GATT)** works with the user's own MakeCode
 program and uses only the Bluetooth services that the program starts. Start the
 services for the blocks in use (MakeCode Bluetooth blocks), or start from
-[microbit/jtscratch-gatt](microbit/jtscratch-gatt/README.md):
-`jtscratch-gatt-v2.hex` starts them all on a V2, and `jtscratch-gatt-v1.hex`
+[microbit/jtbricktiles-gatt](microbit/jtbricktiles-gatt/README.md):
+`jtbricktiles-gatt-v2.hex` starts them all on a V2, and `jtbricktiles-gatt-v1.hex`
 starts the LED and button services on a V1, which runs out of memory with three
 or more services. Both are built with the latest MakeCode; see
 THIRD_PARTY_NOTICES.md there for the software in them.
@@ -391,11 +391,11 @@ LED matrix and the buttons do not use (P0, P1, P2, P8, P12-P16). Events use
 `control.raiseEvent(id, value)` and `control.onEvent(id, 0, handler)` on the
 micro:bit; the extension asks for the events of its event hats.
 
-The Scratch extension **micro:bit (UART)** needs the jtScratch micro:bit (UART)
+The Scratch extension **micro:bit (UART)** needs the jtBrickTiles micro:bit (UART)
 program on the micro:bit instead of the user's own program; see
-[microbit/jtscratch-uart](microbit/jtscratch-uart/README.md) for its hex files
-(`jtscratch-uart-v2.hex` for a V2, built with MakeCode v7, and
-`jtscratch-uart-v1.hex` for a V1, built with MakeCode v4; see
+[microbit/jtbricktiles-uart](microbit/jtbricktiles-uart/README.md) for its hex files
+(`jtbricktiles-uart-v2.hex` for a V2, built with MakeCode v7, and
+`jtbricktiles-uart-v1.hex` for a V1, built with MakeCode v4; see
 THIRD_PARTY_NOTICES.md there for the software in them), for rebuilding them and
 for the protocol. It offers the MakeCode functions that the standard
 services lack (light level, sound level and logo on a V2, music and sound
@@ -472,7 +472,7 @@ Desktop (AGPL-3.0) and ffplay (GPL v3). Before giving it to others, you must
 meet those licenses' requirements, such as providing the corresponding source
 code, and follow the Scratch trademark policy; the build does not prepare what
 is needed for that. Instead, we recommend that each person builds their own
-copy with [jtScratch](https://github.com/jtLabHIU/jtScratch).
+copy with [jtBrickTiles](https://github.com/jtLabHIU/jtBrickTiles).
 
 ## How to run
 - `git clone https://github.com/jtLabHIU/s3h.git`

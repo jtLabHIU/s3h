@@ -113,7 +113,7 @@ def build():
             monitor("jtv2microbit_getBearing", "jtv2microbit_getBearing", {}, 59),
         ],
         "extensions": ["jtv2microbit"],
-        "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": "jtScratch micro:bit test generator"},
+        "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": "jtBrickTiles micro:bit test generator"},
     }
     return project, assets
 

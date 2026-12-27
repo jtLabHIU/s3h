@@ -1,7 +1,7 @@
 {
-    "name": "jtscratch-gatt",
+    "name": "jtbricktiles-uart",
     "version": "0.0.1",
-    "description": "jtScratch micro:bit (GATT) program for the Scratch extension micro:bit (GATT) through jtS3H",
+    "description": "jtBrickTiles micro:bit (UART) program for the Scratch extension micro:bit (UART) through jtS3H",
     "dependencies": {
         "core": "*",
         "bluetooth": "*"

@@ -187,7 +187,7 @@ def build(kind):
                       "height": 0, "x": 5, "y": 5, "visible": True, "sliderMin": 0, "sliderMax": 100,
                       "isDiscrete": True}],
         "extensions": ["jtmesh"],
-        "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": "jtScratch mesh test generator"},
+        "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": "jtBrickTiles mesh test generator"},
     }
     return project, assets
 

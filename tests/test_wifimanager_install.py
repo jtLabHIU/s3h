@@ -89,7 +89,7 @@ class WiFiManagerInstallTests(unittest.TestCase):
         asset = self.repo / "asset/WiFiManager.exe"
         self.assertEqual(asset.read_bytes(), b"test executable")
         self.assertEqual((package / "LICENSE").read_text(), "MIT license and copyright notice")
-        self.assertEqual(json.loads((package / ".jtscratch-release.json").read_text())["tag"], "v1.0.4")
+        self.assertEqual(json.loads((package / ".jtbricktiles-release.json").read_text())["tag"], "v1.0.4")
         self.assertEqual(len(self.calls.read_text().splitlines()), 2)
 
         asset.write_bytes(b"old executable")

@@ -1,4 +1,4 @@
-// jtScratch micro:bit (GATT) program for a micro:bit V2.
+// jtBrickTiles micro:bit (GATT) program for a micro:bit V2.
 // Starts every standard Bluetooth service that the Scratch extension
 // micro:bit (GATT) uses, so that all its blocks work without other code.
 // Add your own code below; the event blocks work with

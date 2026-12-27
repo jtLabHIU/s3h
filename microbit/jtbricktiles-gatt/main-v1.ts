@@ -1,4 +1,4 @@
-// jtScratch micro:bit (GATT) program for a micro:bit V1.
+// jtBrickTiles micro:bit (GATT) program for a micro:bit V1.
 // A V1 runs out of memory with three or more Bluetooth services, so this
 // program starts only the LED and button services: the display and button
 // blocks of the Scratch extension micro:bit (GATT) work. To use other blocks,

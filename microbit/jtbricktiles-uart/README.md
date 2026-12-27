@@ -1,4 +1,4 @@
-# jtScratch micro:bit (UART) プログラム
+# jtBrickTiles micro:bit (UART) プログラム
 
 Scratchの拡張機能 **micro:bit (UART)** が、jtS3Hを通して動かすプログラムです。
 BluetoothのサービスはUARTだけを使います。
@@ -8,8 +8,8 @@ BluetoothのサービスはUARTだけを使います。
 このフォルダーのhexファイルを、micro:bitに書き込みます（USBでつなぎ、MICROBITドライブにコピーします）。
 USBハブを通すと書き込みに失敗することがあるので、PCに直接つなぎます。
 
-- micro:bit V2：`jtscratch-uart-v2.hex`
-- micro:bit V1：`jtscratch-uart-v1.hex`（V2に書き込んでも動きますが、V1と同じ制約になります）
+- micro:bit V2：`jtbricktiles-uart-v2.hex`
+- micro:bit V1：`jtbricktiles-uart-v1.hex`（V2に書き込んでも動きますが、V1と同じ制約になります）
 
 hexに含まれるソフトウェアのライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。
 
@@ -28,8 +28,8 @@ hexに含まれるソフトウェアのライセンスは [THIRD_PARTY_NOTICES.m
    画面の下の「問題」が0件であることを確かめます（bluetoothを追加し忘れると、ここにエラーが出ます）。
 3. **プロジェクトの設定**（歯車）を開き、**No Pairing Required** を選びます（日本語の画面でも英語で表示されます）。
    `pxt.json` にもこの設定（`"open": 1`）がありますが、新しいプロジェクトに貼り付ける場合は使われません。
-4. プロジェクト名を `jtscratch-uart-v2`（または `-v1`）にして保存ボタンで保存し、このフォルダーの
-   `jtscratch-uart-v2.hex`（または `jtscratch-uart-v1.hex`）と置き換えます。
+4. プロジェクト名を `jtbricktiles-uart-v2`（または `-v1`）にして保存ボタンで保存し、このフォルダーの
+   `jtbricktiles-uart-v2.hex`（または `jtbricktiles-uart-v1.hex`）と置き換えます。
 5. 歯車の「説明」に表示されるエディターとランタイムの版が変わった場合は、THIRD_PARTY_NOTICES.mdの表を直します。
 
 起動すると、micro:bitに◇が0.5秒表示されます。V2では、Scratchが接続すると✓を、接続を切ると×を表示します。

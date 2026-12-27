@@ -1,16 +1,13 @@
 # hexファイルに含まれるソフトウェアとライセンス
 
-`jtscratch-uart-v1.hex` と `jtscratch-uart-v2.hex` は、このフォルダーのプログラム（`main-v1.ts`・`main.ts`）を
-MakeCodeでコンパイルしたものです。hexには、プログラムのほかに、MakeCodeとmicro:bitのランタイムが含まれます。
+`jtbricktiles-gatt-v1.hex` と `jtbricktiles-gatt-v2.hex` は、このフォルダーのプログラム（`main-v1.ts`・`main.ts`）を
+MakeCodeでコンパイルしたものです。どちらもV1・V2両用のユニバーサルhexで、hexには、プログラムのほかに、MakeCodeとmicro:bitのランタイムが含まれます。
 プログラム自体はjtS3Hと同じMITライセンスです（リポジトリの `LICENSE`）。
 
 | hex | 作ったエディター | ランタイム |
 |---|---|---|
-| `jtscratch-uart-v1.hex`（`main-v1.ts`。V1・V2両用のユニバーサルhex） | makecode.microbit.org 4.0.24（Microsoft MakeCode 7.0.20） | microbit（microbit-dal）v2.2.0-rc6、codal-microbit-v2 v0.2.35 |
-| `jtscratch-uart-v2.hex`（`main.ts`。V2専用） | makecode.microbit.org 7.0.61（Microsoft MakeCode 11.1.14） | codal-microbit-v2 v0.2.68 |
-
-V2用をv7で作るのは、codal-microbit-v2 v0.3系（MakeCode v8以降）では、Bluetoothと音楽を一緒に使うと
-micro:bitが070で止まる不具合があるためです（pxt-microbitのissue 6629、codal-microbit-v2のissue 506）。
+| `jtbricktiles-gatt-v1.hex`（`main-v1.ts`） | makecode.microbit.org 9.0.13（Microsoft MakeCode 13.0.10） | microbit（microbit-dal）v2.2.0-rc6、codal-microbit-v2 v0.3.5 |
+| `jtbricktiles-gatt-v2.hex`（`main.ts`） | makecode.microbit.org 9.0.13（Microsoft MakeCode 13.0.10） | microbit（microbit-dal）v2.2.0-rc6、codal-microbit-v2 v0.3.5 |
 
 ## 含まれるソフトウェア
 
@@ -37,7 +34,7 @@ hexファイルはmicro:bitへの書き込みだけに使い、hexの中のSoftD
 
 ### SoftDeviceのライセンスの原文
 
-hexに含まれるSoftDeviceは、V1の部分がS110 8.0.0、V2の部分がS113 7.0.1です（`jtscratch-uart-v2.hex` はV2専用のため、S113だけを含みます）。
+hexに含まれるSoftDeviceは、V1の部分がS110 8.0.0、V2の部分がS113 7.0.1です。
 Nordicが配布するSoftDeviceのhexと、バイト単位で一致することを確かめました。
 
 - **S113 7.0.1**：NordicのnRF5 SDK 16.0.0に含まれる `components/softdevice/s113/hex/s113_nrf52_7.0.1_licence-agreement.txt` を

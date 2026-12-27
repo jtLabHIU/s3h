@@ -187,7 +187,7 @@ if [ ! -e "$package_dir" ]; then
         exit 1
     fi
     if ! jq -n --arg tag "$tag" --arg url "$url" --arg sha256 "${digest#sha256:}" \
-        '{tag: $tag, url: $url, sha256: $sha256}' > "$temp_dir/package/.jtscratch-release.json" ||
+        '{tag: $tag, url: $url, sha256: $sha256}' > "$temp_dir/package/.jtbricktiles-release.json" ||
        ! mv -nT -- "$temp_dir/package" "$package_dir" || [ -e "$temp_dir/package" ]; then
         echo "Error: Could not save the WiFiManager package in $package_dir." >&2
         exit 1

@@ -178,7 +178,7 @@ class PackageWindowsTests(unittest.TestCase):
             (package / "LICENSE").write_text("license")
             (self.directory / "asset" / f"{name}.exe").write_bytes(name.encode())
         (self.directory / "packages/ffplay/README.txt").write_text("info")
-        for program in ("jtscratch-uart", "jtscratch-gatt"):
+        for program in ("jtbricktiles-uart", "jtbricktiles-gatt"):
             microbit = self.directory / "microbit" / program
             (microbit / "licenses").mkdir(parents=True)
             for name in (f"{program}-v1.hex", f"{program}-v2.hex", "README.md", "THIRD_PARTY_NOTICES.md",
@@ -194,8 +194,8 @@ class PackageWindowsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.output / "resources/app/asset/ffplay.exe").read_bytes(), b"ffplay")
         self.assertEqual((self.output / "win-unpacked/Scratch 3.exe").read_bytes(), b"desktop")
-        self.assertTrue((self.output / "microbit/jtscratch-uart/jtscratch-uart-v2.hex").is_file())
-        self.assertTrue((self.output / "microbit/jtscratch-gatt/jtscratch-gatt-v2.hex").is_file())
+        self.assertTrue((self.output / "microbit/jtbricktiles-uart/jtbricktiles-uart-v2.hex").is_file())
+        self.assertTrue((self.output / "microbit/jtbricktiles-gatt/jtbricktiles-gatt-v2.hex").is_file())
         marker = self.output / "marker"
         marker.write_text("existing")
         environment = self.environment.copy()

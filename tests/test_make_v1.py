@@ -4,7 +4,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FOLDER = ROOT / "microbit/jtscratch-uart"
+FOLDER = ROOT / "microbit/jtbricktiles-uart"
 
 
 def load_make_v1():
@@ -21,7 +21,7 @@ class MakeV1Tests(unittest.TestCase):
     def test_main_v1_is_made_from_the_current_main(self):
         main = (FOLDER / "main.ts").read_text(encoding="utf-8")
         main_v1 = (FOLDER / "main-v1.ts").read_text(encoding="utf-8")
-        self.assertEqual(main_v1, self.make_v1(main), "run python3 make_v1.py in microbit/jtscratch-uart")
+        self.assertEqual(main_v1, self.make_v1(main), "run python3 make_v1.py in microbit/jtbricktiles-uart")
 
     def test_removes_v2_blocks_and_unmarks_v1_lines(self):
         source = "a\n// V2 BEGIN\nb\n    // V2 END\n//V1     c\n"

@@ -29,7 +29,7 @@ same_file() {
 # Check prerequisites and the external applications before replacing output.
 if [ ! -f "$desktop_dir/Scratch 3.exe" ]; then
     echo "Error: Windows Scratch Desktop build not found: $desktop_dir" >&2
-    echo "Run jtScratch build dist or provide an existing Desktop output directory." >&2
+    echo "Run jtBrickTiles build dist or provide an existing Desktop output directory." >&2
     exit 1
 fi
 if [ ! -f "$packager" ] || [ ! -f "$repo_dir/node_modules/.bin/electron-builder.cmd" ]; then
@@ -59,8 +59,8 @@ if [ ! -s "$repo_dir/packages/ffplay/README.txt" ]; then
     exit 1
 fi
 # The micro:bit (UART) and micro:bit (GATT) programs are shipped as hex files built with MakeCode,
-# with their notices. The check program (jtscratch-gatt-check) is for development and is not shipped.
-for program in jtscratch-uart jtscratch-gatt; do
+# with their notices. The check program (jtbricktiles-gatt-check) is for development and is not shipped.
+for program in jtbricktiles-uart jtbricktiles-gatt; do
     for name in "$program-v1.hex" "$program-v2.hex" README.md THIRD_PARTY_NOTICES.md licenses/Apache-2.0.txt; do
         if [ ! -s "$microbit_dir/$program/$name" ]; then
             echo "Error: micro:bit program file is missing: microbit/$program/$name" >&2
@@ -148,7 +148,7 @@ if ! mkdir -p -- "$output_dir/microbit"; then
     echo "Error: Could not create $output_dir/microbit." >&2
     exit 1
 fi
-for program in jtscratch-uart jtscratch-gatt; do
+for program in jtbricktiles-uart jtbricktiles-gatt; do
     if ! cp -R -- "$microbit_dir/$program" "$output_dir/microbit/"; then
         echo "Error: Could not copy the micro:bit program $program to $output_dir." >&2
         exit 1

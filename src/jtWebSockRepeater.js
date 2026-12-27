@@ -218,8 +218,8 @@ class Portal{
      * - WSRPortal:
      *  protocol description that a WSRDevice will communicate through
      *                            commSock            portSock
-     * - Master(e.g. jtScratch) ---upstream---> WSR ---upstream---> Device
-     * - Master(e.g. jtScratch) <-downstream--- WSR <-downstream--- Device
+     * - Master(e.g. jtBrickTiles) ---upstream---> WSR ---upstream---> Device
+     * - Master(e.g. jtBrickTiles) <-downstream--- WSR <-downstream--- Device
      * @typedef {object} WSRPortal
      * @property {string} name - the unique ID of this portal
      * @property {string} L12 - Layer1/2 type; ethernet/wlan/wlan_sta/bt/bt_pan/ble/serial/hardcode
@@ -404,7 +404,7 @@ class jtWebSockRepeater{
          *  may read a characteristic of a service that the program does not start every frame
          *  @type {Set<string>} _microbitFailures */
         this._microbitFailures = new Set();
-        /** lines of the jtScratch micro:bit (UART) program: the partial line, the requests waiting
+        /** lines of the jtBrickTiles micro:bit (UART) program: the partial line, the requests waiting
          *  for their replies by ID, the queued events and the write in progress */
         this._uart = {text: '', waiting: new Map(), events: [], nextID: 1, writing: Promise.resolve(),
             received: 0, probing: false, generation: 0};
@@ -1274,7 +1274,7 @@ class jtWebSockRepeater{
      *                                    for microbitEvent, every event queued since the last
      *                                    request (4 bytes each), which are then cleared
      * - forget <characteristic>       -> clears the cached notification ('OK')
-     * - uart <command>                -> reply of the jtScratch micro:bit (UART) program
+     * - uart <command>                -> reply of the jtBrickTiles micro:bit (UART) program
      * - uartread <command>            -> the same, not logged (for repeated sensor reads)
      * - uartevents                    -> JSON array of the program's events since the last request
      * @param {WSRPacket} req

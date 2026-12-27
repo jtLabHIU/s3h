@@ -1,6 +1,5 @@
-// Generated from main.ts by make_v1.py for the micro:bit V1; do not edit.
 /**
- * jtScratch micro:bit (UART) program
+ * jtBrickTiles micro:bit (UART) program
  *
  * Runs the commands that the Scratch extension "micro:bit (UART)" sends through jtS3H
  * over the Bluetooth UART service, one line each: "<ID> <command> [arguments...]".
@@ -34,8 +33,11 @@ let gesturesWatched: string[] = []
 function send(line: string) {
     while (sending) basic.pause(1)
     sending = true
-    const text = line + serial.NEW_LINE
-    for (let k = 0; k < text.length; k += 20) bluetooth.uartWriteString(text.substr(k, 20))
+    // V2 BEGIN
+    bluetooth.uartWriteLine(line)
+    // V2 END
+//V1     const text = line + serial.NEW_LINE
+//V1     for (let k = 0; k < text.length; k += 20) bluetooth.uartWriteString(text.substr(k, 20))
     sending = false
 }
 
@@ -125,13 +127,42 @@ function watchGesture(name: string) {
     input.onGesture(gesture(name), function () { notify("g " + name) })
 }
 
+// V2 BEGIN
+function melody(index: number): Melodies {
+    switch (index) {
+        case 1: return Melodies.Entertainer
+        case 2: return Melodies.Prelude
+        case 3: return Melodies.Ode
+        case 4: return Melodies.Nyan
+        case 5: return Melodies.Ringtone
+        case 6: return Melodies.Funk
+        case 7: return Melodies.Blues
+        case 8: return Melodies.Birthday
+        case 9: return Melodies.Wedding
+        case 10: return Melodies.Funeral
+        case 11: return Melodies.Punchline
+        case 12: return Melodies.Baddy
+        case 13: return Melodies.Chase
+        case 14: return Melodies.BaDing
+        case 15: return Melodies.Wawawawaa
+        case 16: return Melodies.JumpUp
+        case 17: return Melodies.JumpDown
+        case 18: return Melodies.PowerUp
+        case 19: return Melodies.PowerDown
+        default: return Melodies.Dadadadum
+    }
+}
+// V2 END
 
 function flag(value: boolean): string {
     return value ? "1" : "0"
 }
 
 // Commands of the micro:bit V2 only; main-v1.ts also leaves out the music and the events.
-const V2_COMMANDS = ["sl", "lg", "lw", "se", "sp", "pt", "rt", "rs", "ms", "vo", "tp", "ml", "gw", "tw"]
+// V2 BEGIN
+const V2_COMMANDS = ["sl", "lg", "lw", "se", "sp"]
+// V2 END
+//V1 const V2_COMMANDS = ["sl", "lg", "lw", "se", "sp", "pt", "rt", "rs", "ms", "vo", "tp", "ml", "gw", "tw"]
 
 // The state for polling: "<A><B> <index of the gesture in GESTURE_NAMES, or -1> <touch of each pin>",
 // such as "10 3 01" for "st 0 2" while A is pressed, the screen is up and P2 is touched.
@@ -150,9 +181,40 @@ function pollState(args: string[]): string {
         touches
 }
 
-function runV2(command: string, a: number): string {
-    return "?V2 only"
+// V2 BEGIN
+function playSound(index: number) {
+    switch (index) {
+        case 1: soundExpression.happy.playUntilDone(); break
+        case 2: soundExpression.hello.playUntilDone(); break
+        case 3: soundExpression.mysterious.playUntilDone(); break
+        case 4: soundExpression.sad.playUntilDone(); break
+        case 5: soundExpression.slide.playUntilDone(); break
+        case 6: soundExpression.soaring.playUntilDone(); break
+        case 7: soundExpression.spring.playUntilDone(); break
+        case 8: soundExpression.twinkle.playUntilDone(); break
+        case 9: soundExpression.yawn.playUntilDone(); break
+        default: soundExpression.giggle.playUntilDone()
+    }
 }
+
+function runV2(command: string, a: number): string {
+    if (command == "sl") return "" + input.soundLevel()
+    if (command == "lg") return flag(input.logoIsPressed())
+    if (command == "lw") {
+        if (!logoWatched) {
+            logoWatched = true
+            input.onLogoEvent(TouchButtonEvent.Pressed, function () { notify("l") })
+        }
+        return ""
+    }
+    if (command == "se") { playSound(a); return "" }
+    music.setBuiltInSpeakerEnabled(a != 0)
+    return ""
+}
+// V2 END
+//V1 function runV2(command: string, a: number): string {
+//V1     return "?V2 only"
+//V1 }
 
 // Run one command and return its value; a value starting with "?" is an error.
 function run(command: string, args: string[], rest: string): string {
@@ -217,6 +279,18 @@ function run(command: string, args: string[], rest: string): string {
     if (command == "mf") return "" + input.magneticForce(dimension(rest))
     if (command == "cc") { input.calibrateCompass(); return "" }
     // music
+    // V2 BEGIN
+    if (command == "pt") { music.playTone(a, b); return "" }
+    if (command == "rt") { music.ringTone(a); return "" }
+    if (command == "rs") { music.rest(a); return "" }
+    if (command == "ms") { music.stopAllSounds(); return "" }
+    if (command == "vo") { music.setVolume(a); return "" }
+    if (command == "tp") { music.setTempo(a); return "" }
+    if (command == "ml") {
+        music.startMelody(music.builtInMelody(melody(a)), MelodyOptions.Once)
+        return ""
+    }
+    // V2 END
     // pins
     if (command == "dw" || command == "dr" || command == "pl") {
         if (!isDigitalPin(a)) return "?bad pin"
@@ -257,9 +331,29 @@ bluetooth.startUartService()
 bluetooth.onUartDataReceived(serial.delimiters(Delimiters.NewLine), function () {
     const line = bluetooth.uartReadUntil(serial.delimiters(Delimiters.NewLine))
     // The V1 has too little memory for a fiber per command, so it runs them one by one.
-    if (line.length > 0) handle(line)
+    // V2 BEGIN
+    if (line.length > 0) control.inBackground(function () { handle(line) })
+    // V2 END
+//V1     if (line.length > 0) handle(line)
 })
 // The V1 shows no icons on connecting and listens to no events, for its little memory.
+// V2 BEGIN
+bluetooth.onBluetoothConnected(function () {
+    basic.showIcon(IconNames.Yes)
+    basic.pause(300)
+    basic.clearScreen()
+})
+bluetooth.onBluetoothDisconnected(function () {
+    basic.showIcon(IconNames.No)
+    basic.pause(300)
+    basic.clearScreen()
+})
+input.onButtonPressed(Button.A, function () { notify("b A") })
+input.onButtonPressed(Button.B, function () { notify("b B") })
+input.onButtonPressed(Button.AB, function () { notify("b AB") })
+// Listening for 3g, 6g or 8g widens the accelerometer range, so they wait for "gw".
+for (let k = 0; k < 8; k++) watchGesture(GESTURE_NAMES[k])
+// V2 END
 basic.showIcon(IconNames.Diamond)
 basic.pause(500)
 basic.clearScreen()

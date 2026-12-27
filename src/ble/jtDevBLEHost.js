@@ -72,7 +72,7 @@ class jtDevBLEHost extends EventEmitter{
         const env = {...process.env};
         if (process.platform === 'win32') env.NOBLE_BINDINGS = 'win';
         // Pipe the host output through this process: 'inherit' does not reach the
-        // terminal when s3h is started by jtScratch start s3h.
+        // terminal when s3h is started by jtBrickTiles start s3h.
         const child = this._fork(this._script, [], {
             serviceName: 'jtS3H Bluetooth host',
             stdio: 'pipe',
