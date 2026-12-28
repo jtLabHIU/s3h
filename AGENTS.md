@@ -9,8 +9,10 @@ s3h（jtS3H）は、[jtBrickTiles](https://github.com/jtLabHIU/jtBrickTiles) の
 ## 責務
 
 - デバイスなどとの通信：micro:bit（Bluetooth）、Tello（UDP）、PC間のMesh（TCP）、Wi-Fiの切り替え。
-- 外部アプリ（WiFiManager、ffplay）の準備と、配布フォルダーの検証・組み立て。
-- `microbit/`：Bluetoothで使うmicro:bitのプログラムとhexファイル。
+- 外部アプリ（WiFiManager、ffplay）の準備と、jtS3Hのパッケージ作り。
+
+Desktopとmicro:bitのプログラムを加えて配布フォルダーに組み立てるのは、jtBrickTilesです。
+micro:bitのプログラムとhexファイルは、[pxt-jtbricktiles](https://github.com/jtLabHIU/pxt-jtbricktiles) の `microbit/` にあります。
 
 ### 拡張機能との分担
 
@@ -41,14 +43,9 @@ s3h（jtS3H）は、[jtBrickTiles](https://github.com/jtLabHIU/jtBrickTiles) の
 
 - s3hを変更したら、コミット前にWindows側のNode.jsで `npm test` を実行します。WSLからは、s3hのディレクトリで次のように実行します。
   `cmd.exe /c "npm test"`
-- パッケージ作成や外部アプリの処理、`microbit/jtbricktiles-uart/make_v1.py` を変えたときは、WSLでPythonのテストも実行します。
+- パッケージ作成や外部アプリの処理を変えたときは、WSLでPythonのテストも実行します。
   `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`
-- 実機の確認用のプロジェクト（`tests/*.sb3`）は、`tests/make_*.py` で作ります。sb3は直接編集せず、スクリプトを直して作り直します。
-
-## micro:bitのプログラム
-
-- `main.ts` を変えたときは、各フォルダーのREADMEの手順でhexファイルを作り直します。使うMakeCodeの版も、READMEの指定に従います。
-- hexファイルに含まれるソフトウェアが変わった場合は、`THIRD_PARTY_NOTICES.md` も直します。
+- 実機の確認用のプロジェクト（sb3）は、jtBrickTilesの `tests/device/` にあります。
 
 ## 削除した仕組み
 

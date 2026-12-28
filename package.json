@@ -32,8 +32,7 @@
       "**/*",
       "!jtS3H-win32-x64{,/**/*}",
       "!.jts3h-build-*{,/**/*}",
-      "!packages{,/**/*}",
-      "!microbit{,/**/*}"
+      "!packages{,/**/*}"
     ],
     "win": {
       "signAndEditExecutable": false

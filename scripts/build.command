@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Accept an explicit Desktop output and opt in to replacing an existing package.
+# Make the jtS3H package; --overwrite allows replacing an existing one.
+# jtBrickTiles puts Scratch Desktop and the micro:bit programs into it.
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_dir="$(cd -- "$script_dir/.." && pwd -P)"
 unset overwrite
@@ -9,13 +10,11 @@ if [ "${1:-}" == "--overwrite" ]; then
     overwrite="overwrite"
     shift
 fi
-if [ "$#" -gt 1 ] || { [ "$#" -gt 0 ] && [[ "$1" == --* ]]; }; then
-    echo "Error: Usage: bash scripts/build.command [--overwrite] [desktop-output-directory]" >&2
+if [ "$#" -gt 0 ]; then
+    echo "Error: Usage: bash scripts/build.command [--overwrite]" >&2
     exit 1
 fi
-desktop_dir="${1:-$repo_dir/../scratch-desktop/dist/win-unpacked}"
 output_dir="$repo_dir/jtS3H-win32-x64"
-microbit_dir="$repo_dir/microbit"
 packager="$script_dir/package-windows.ps1"
 
 # Compare files by SHA-256; cmp is very slow on Windows drives under WSL.
@@ -27,11 +26,6 @@ same_file() {
 }
 
 # Check prerequisites and the external applications before replacing output.
-if [ ! -f "$desktop_dir/Scratch 3.exe" ]; then
-    echo "Error: Windows Scratch Desktop build not found: $desktop_dir" >&2
-    echo "Run jtBrickTiles build dist or provide an existing Desktop output directory." >&2
-    exit 1
-fi
 if [ ! -f "$packager" ] || [ ! -f "$repo_dir/node_modules/.bin/electron-builder.cmd" ]; then
     echo "Error: Windows electron-builder or its packaging script is missing." >&2
     echo "Install the s3h dependencies with Windows npm first." >&2
@@ -58,16 +52,6 @@ if [ ! -s "$repo_dir/packages/ffplay/README.txt" ]; then
     echo "Error: ffplay README is missing. Prepare external applications first." >&2
     exit 1
 fi
-# The micro:bit (UART) and micro:bit (GATT) programs are shipped as hex files built with MakeCode,
-# with their notices. The check program (jtbricktiles-gatt-check) is for development and is not shipped.
-for program in jtbricktiles-uart jtbricktiles-gatt; do
-    for name in "$program-v1.hex" "$program-v2.hex" README.md THIRD_PARTY_NOTICES.md licenses/Apache-2.0.txt; do
-        if [ ! -s "$microbit_dir/$program/$name" ]; then
-            echo "Error: micro:bit program file is missing: microbit/$program/$name" >&2
-            exit 1
-        fi
-    done
-done
 
 # Run the installed packager with Windows Node.js from WSL or Git Bash.
 if command -v wslpath >/dev/null 2>&1; then
@@ -139,23 +123,4 @@ for name in WiFiManager ffplay; do
         exit 1
     fi
 done
-# Put the micro:bit programs, their hex files and notices where users can find them.
-if [ -e "$output_dir/microbit" ] || [ -L "$output_dir/microbit" ]; then
-    echo "Error: Unexpected microbit directory in build output: $output_dir/microbit" >&2
-    exit 1
-fi
-if ! mkdir -p -- "$output_dir/microbit"; then
-    echo "Error: Could not create $output_dir/microbit." >&2
-    exit 1
-fi
-for program in jtbricktiles-uart jtbricktiles-gatt; do
-    if ! cp -R -- "$microbit_dir/$program" "$output_dir/microbit/"; then
-        echo "Error: Could not copy the micro:bit program $program to $output_dir." >&2
-        exit 1
-    fi
-done
-if ! cp -R -- "$desktop_dir" "$output_dir/win-unpacked"; then
-    echo "Error: Could not assemble jtS3H in $output_dir." >&2
-    exit 1
-fi
 echo "Windows package created: $output_dir"

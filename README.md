@@ -10,11 +10,9 @@ branches:
 
 # Build for Windows
 
-The current build uses an existing Windows `scratch-desktop` production build
-and does not rebuild or modify scratch-editor or scratch-desktop. Place `s3h`
-and `scratch-desktop` as siblings on a Windows-accessible filesystem, with an
-existing `scratch-desktop/dist/win-unpacked`. The jtBrickTiles `build dist`
-command produces that Desktop output and assembles jtS3H as well.
+This builds jtS3H itself, without Scratch Desktop and the micro:bit programs.
+jtBrickTiles's `build dist` and `build s3h` use this build and add them to the
+output. Place `s3h` on a Windows-accessible filesystem.
 
 In a Windows shell with Node.js and npm available, and WSL or Git Bash's
 `bash` available in PATH, run the following in the `s3h` directory:
@@ -31,19 +29,17 @@ and possibly `package-lock.json`. Do not reuse Linux `node_modules` for Windows.
 The second command downloads the Windows Electron executable if necessary;
 jtBrickTiles's `start s3h` requires it even before the first Electron launch.
 The third command prepares the external applications described below. The fourth
-creates `jtS3H-win32-x64` containing jtS3H, its assets, the licenses of its
-external applications, the micro:bit (UART) and micro:bit (GATT) programs with
-their hex files and notices (`microbit/jtbricktiles-uart` and
-`microbit/jtbricktiles-gatt`), and a copy of the existing Desktop build. It refuses to overwrite an existing output
+creates `jtS3H-win32-x64` containing jtS3H, its assets, and the licenses of its
+external applications. It refuses to overwrite an existing output
 directory, including one left by a failed build; inspect and remove or move it
 yourself before retrying. It does not publish an installer.
 The package uses electron-builder with ASAR disabled and may rebuild native
 dependencies, changing `node_modules`.
 
-`bash scripts/build.command --overwrite <desktop-output-directory>` explicitly selects
-an existing unpacked Desktop and allows replacing the jtS3H output. jtBrickTiles
-uses this form for `build s3h` and `build dist`; `npm run dist` without
-arguments retains the no-overwrite behavior.
+`bash scripts/build.command --overwrite` allows replacing the jtS3H output,
+including what jtBrickTiles added to it. jtBrickTiles
+uses this form for `build s3h` and `build dist`; `npm run dist`
+retains the no-overwrite behavior.
 If the existing output is running, packaging stops without changing it; close
 jtS3H and Scratch Desktop and try again.
 
@@ -87,41 +83,8 @@ npm test
 The micro:bit and Bluetooth host tests use fake noble, micro:bit and utility
 process objects; they do not touch the Bluetooth adapter.
 
-For a manual Mesh test, open `tests/jtMesh-host-test.sb3` on one PC and
-`tests/jtMesh-peer-test.sb3` on another, each with its own running jtS3H. The
-Mesh server relays a message only to the other clients and each jtS3H has one
-Mesh connection, so one PC cannot test both sides. The green flag hosts Mesh,
-or asks for the host's IP address and joins it. The space key changes the
-project's variable and sends a broadcast; the other side shows the received
-broadcast and the variable through the jtMesh sensor reporter. The `h` (host)
-and `j` (peer) keys host or join again, and `s` stops hosting or leaves Mesh.
-`python3 -I tests/make_mesh_sb3.py tests` regenerates both projects.
-
-For a manual micro:bit test, open `tests/jtV2microbit-test.sb3` with jtS3H
-running. The green flag asks for the micro:bit's five-letter name, connects,
-and shows the bearing and the last response; the `countA` and `countB`
-monitors count presses of buttons A and B, and the bearing monitor shows the
-compass. The `k` key tells whether the compass is calibrated, `c` calibrates
-it, `r` resets the counts and `d` disconnects. `python3 -I tests/make_microbit_sb3.py tests` regenerates it.
-
-To check every block of micro:bit (GATT) on a micro:bit V2, program it with
-[microbit/jtbricktiles-gatt-check](microbit/jtbricktiles-gatt-check/README.md), which starts all the
-standard Bluetooth services and sends the micro:bit's own readings as events,
-and open `tests/jtV2microbit-gatt-check.sb3`. The green flag asks for the name,
-connects, and the `m` key starts reading the values into the monitors; the keys run the other blocks
-(see the comment in the project), and the list `記録` shows the hats, the events,
-the keys pressed and each new response in order. `python3 -I
-tests/make_microbit_gatt_sb3.py tests` regenerates it.
-
-To check every block of micro:bit (UART) on a micro:bit V1 or V2, program it with the shipped
-[microbit/jtbricktiles-uart](microbit/jtbricktiles-uart/README.md) hex for its version and open
-`tests/jtmicrobituart-check.sb3`. The green flag asks for the name and connects; the `m` key starts
-reading the values and the `j` key reading the pins (P0 is the output, P1 and P2 are read). The other
-keys run the other blocks (see the comment in the project), and the list `記録` shows the hats, the
-keys pressed and each new response in order. On a V1, the values that only a V2 has stay empty and
-their keys log the extension's answer that the block is for a V2. Turn off reading the pins before
-trying the pin touches, since reading a pin switches it out of touch sensing.
-`python3 -I tests/make_microbit_uart_sb3.py tests` regenerates it.
+The Scratch projects for manual tests with Mesh and the micro:bit are in
+[tests/device](https://github.com/jtLabHIU/jtBrickTiles/tree/main/tests/device) of jtBrickTiles.
 
 Only the PC that hosts Mesh listens for connections, on TCP port 42001. Allow
 jtS3H in the Windows firewall on that PC, and also in the firewall of any
@@ -366,7 +329,7 @@ shifts the bearing noticeably.
 The Scratch extension **micro:bit (GATT)** works with the user's own MakeCode
 program and uses only the Bluetooth services that the program starts. Start the
 services for the blocks in use (MakeCode Bluetooth blocks), or start from
-[microbit/jtbricktiles-gatt](microbit/jtbricktiles-gatt/README.md):
+`microbit/jtbricktiles-gatt` of [pxt-jtbricktiles](https://github.com/jtLabHIU/pxt-jtbricktiles/tree/main/microbit/jtbricktiles-gatt):
 `jtbricktiles-gatt-v2.hex` starts them all on a V2, and `jtbricktiles-gatt-v1.hex`
 starts the LED and button services on a V1, which runs out of memory with three
 or more services. Both are built with the latest MakeCode; see
@@ -393,7 +356,7 @@ micro:bit; the extension asks for the events of its event hats.
 
 The Scratch extension **micro:bit (UART)** needs the jtBrickTiles micro:bit (UART)
 program on the micro:bit instead of the user's own program; see
-[microbit/jtbricktiles-uart](microbit/jtbricktiles-uart/README.md) for its hex files
+`microbit/jtbricktiles-uart` of [pxt-jtbricktiles](https://github.com/jtLabHIU/pxt-jtbricktiles/tree/main/microbit/jtbricktiles-uart) for its hex files
 (`jtbricktiles-uart-v2.hex` for a V2, built with MakeCode v7, and
 `jtbricktiles-uart-v1.hex` for a V1, built with MakeCode v4; see
 THIRD_PARTY_NOTICES.md there for the software in them), for rebuilding them and
@@ -431,7 +394,7 @@ calibration either, so the micro:bit is reconnected during the calibration too, 
 it may need a reset afterwards.
 
 A micro:bit V1 has too little memory left with Bluetooth for the events, so it
-runs `main-v1.ts`, which has no events, no music and no V2 functions. The
+runs its own program (`v1/main.ts`), which has no events, no music and no V2 functions. The
 extension then polls the state of the buttons and the gesture (`st`)
 every frame while the project has the hats for them, and starts the hats on its
 changes. It also cuts a text to 20 characters on a V1 (50 on a V2): with the state
@@ -441,7 +404,7 @@ a V1 with error 020, and a V1 hangs after some hundred commands when the pin tou
 are polled, so the extension refuses the light sensor, the compass and the pin
 touches on a V1. A V1 can also hang when a command arrives right after a reply,
 so the extension sends it one command at a time, 30 ms after the last reply.
-`main-v1.ts`
+The V1 program
 sends a reply in pieces of 20 bytes, because a V1 drops the rest of a longer
 Bluetooth write.
 
