@@ -79,7 +79,9 @@ app.on('will-quit', event => {
       .catch(error => console.log('repeater cleanup failed:', error));
     cleanup = Promise.race([closing, timeout]).then(() => {
       cleanupFinished = true;
-      app.quit();
+      // A short cleanup ends while Electron is still handling this event, and Electron ignores
+      // app.quit() until then. Quit in a later turn of the event loop.
+      setTimeout(() => app.quit(), 100);
     });
   }
 });
