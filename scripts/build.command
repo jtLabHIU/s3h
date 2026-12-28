@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Make the jtS3H package; --overwrite allows replacing an existing one.
-# jtBrickTiles puts Scratch Desktop and the micro:bit programs into it.
+# jtBrickTiles assembles its distribution folder from it.
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_dir="$(cd -- "$script_dir/.." && pwd -P)"
 unset overwrite

@@ -124,7 +124,8 @@ if(process.env.JTS3H_MODE_DEVSERV === undefined || process.env.JTS3H_MODE_DEVSER
   let pathAdd = '..\\..\\';
   const appDirectory = path.basename(app.getAppPath());
   if(appDirectory.replace(/\r?\n/g, '').trim() === 's3h'){
-    pathAdd = 'jtS3H-win32-x64\\';
+    // From the source, use the Desktop build next to this repository.
+    pathAdd = '..\\scratch-desktop\\dist\\';
   }
   shell.exec('".\\' + pathAdd + 'win-unpacked\\Scratch 3.exe"', (error) => {
     if(error){
@@ -133,7 +134,7 @@ if(process.env.JTS3H_MODE_DEVSERV === undefined || process.env.JTS3H_MODE_DEVSER
     console.log('child process closed. start terminating');
     app.quit();
   });
-  console.log('".\\' + pathAdd + 'win-unpacked\\Scratch Desktop.exe" was invoked as jtBrickTiles');
+  console.log('".\\' + pathAdd + 'win-unpacked\\Scratch 3.exe" was invoked as jtBrickTiles');
 }else{
   console.log('now waiting for connect jtBrickTiles that running on webpack-dev-server');
 }

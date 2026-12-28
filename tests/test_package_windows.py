@@ -108,7 +108,7 @@ class PackageWindowsTests(unittest.TestCase):
             ["powershell.exe", "-NoProfile", "-Command", "[Console]::Write($env:SystemRoot)"], text=True,
         )
         shell = Path(subprocess.check_output(["wslpath", "-u", system], text=True).strip()) / "System32/cmd.exe"
-        for name in ("jtS3H.exe", "win-unpacked/Scratch 3.exe"):
+        for name in ("jtS3H.exe", "resources/app/asset/ffplay.exe"):
             with self.subTest(name):
                 executable = self.output / name
                 executable.parent.mkdir(parents=True, exist_ok=True)
@@ -123,13 +123,12 @@ class PackageWindowsTests(unittest.TestCase):
                 try:
                     # Wait until Windows has started the executable.
                     self.assertTrue(process.stdout.readline())
-                    for arguments in (("-Overwrite",), ("-CheckRunning",)):
-                        result = self.run_package(*arguments)
-                        self.assertNotEqual(result.returncode, 0)
-                        self.assertIn("running or in use", result.stderr)
-                        self.assertTrue(executable.is_file())
-                        self.assertEqual(marker.read_text(), "previous")
-                        self.assertFalse(list(self.directory.glob(".jts3h-build-*")))
+                    result = self.run_package("-Overwrite")
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("running or in use", result.stderr)
+                    self.assertTrue(executable.is_file())
+                    self.assertEqual(marker.read_text(), "previous")
+                    self.assertFalse(list(self.directory.glob(".jts3h-build-*")))
                 finally:
                     # Stop only this copy; killing the WSL launcher can leave it running.
                     environment = self.environment.copy()
@@ -148,13 +147,10 @@ class PackageWindowsTests(unittest.TestCase):
 
                 # Wait until Windows releases the stopped executable.
                 for _ in range(20):
-                    result = self.run_package("-CheckRunning")
+                    result = self.run_package("-Overwrite")
                     if result.returncode == 0:
                         break
                     time.sleep(0.5)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(marker.read_text(), "previous")
-                result = self.run_package("-Overwrite")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertFalse(marker.exists())
 

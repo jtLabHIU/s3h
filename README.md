@@ -11,8 +11,8 @@ branches:
 # Build for Windows
 
 This builds jtS3H itself, without Scratch Desktop and the micro:bit programs.
-jtBrickTiles's `build dist` and `build s3h` use this build and add them to the
-output. Place `s3h` on a Windows-accessible filesystem.
+jtBrickTiles's `build dist` and `build s3h` use this build to assemble the
+distribution folder with them. Place `s3h` on a Windows-accessible filesystem.
 
 In a Windows shell with Node.js and npm available, and WSL or Git Bash's
 `bash` available in PATH, run the following in the `s3h` directory:
@@ -36,10 +36,10 @@ yourself before retrying. It does not publish an installer.
 The package uses electron-builder with ASAR disabled and may rebuild native
 dependencies, changing `node_modules`.
 
-`bash scripts/build.command --overwrite` allows replacing the jtS3H output,
-including what jtBrickTiles added to it. jtBrickTiles
-uses this form for `build s3h` and `build dist`; `npm run dist`
-retains the no-overwrite behavior.
+`bash scripts/build.command --overwrite` allows replacing the jtS3H output.
+jtBrickTiles uses this form for `build s3h` and `build dist`; `npm run dist`
+retains the no-overwrite behavior. jtBrickTiles then moves the output to its
+distribution folder.
 If the existing output is running, packaging stops without changing it; close
 jtS3H and Scratch Desktop and try again.
 
@@ -157,7 +157,7 @@ errors and nonzero exits are reported in the s3h console. A successful
 `streamon` response is not a guarantee that video packets are being received.
 The video uses the network: Tello sends it over UDP port 11111 to ffplay, and
 jtS3H receives the replies and the state of Tello. If no video window opens
-after `streamon`, allow `jtS3H.exe`, `resources\app\asset\ffplay.exe` (in the
+after `streamon`, allow `jtBrickTiles.exe` (jtS3H in the distribution folder), `resources\app\asset\ffplay.exe` (in the
 package) and the Windows `svchost.exe` in the Windows firewall and in the
 firewall of any security software on the PC. Security software has also been
 seen to block `svchost.exe` on UDP port 11111.
@@ -237,7 +237,8 @@ eliminated the observed deregistration timeouts. This is an adapter-wide setting
 affect name-based access to this PC, especially on managed networks. Change it
 manually only if appropriate for the environment; jtS3H does not toggle it.
 
-Run `jtS3H-win32-x64\jtS3H.exe` to launch Scratch and jtS3H. The package uses
+Run `jtBrickTiles.exe` in the distribution folder that jtBrickTiles assembles
+(`jtBrickTiles-win32-x64`) to launch Scratch and jtS3H. The package uses
 the default Electron executable icon. Legacy dependencies have known security
 vulnerabilities; the build is not yet validated for a safe public release.
 
@@ -429,7 +430,7 @@ connected, it does not appear in a scan and cannot be connected. For a class:
 
 jtS3H is licensed under the MIT License; see [LICENSE](LICENSE).
 
-The `jtS3H-win32-x64` directory is meant for use on the computer of the person
+The distribution folder is meant for use on the computer of the person
 who built it. It also contains software under other licenses, including Scratch
 Desktop (AGPL-3.0) and ffplay (GPL v3). Before giving it to others, you must
 meet those licenses' requirements, such as providing the corresponding source

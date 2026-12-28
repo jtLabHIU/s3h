@@ -1,5 +1,5 @@
 # Create an unpacked Windows package without changing an existing output on build failure.
-param([switch]$Overwrite, [switch]$CheckRunning)
+param([switch]$Overwrite)
 
 $ErrorActionPreference = 'Stop'
 $directory = Split-Path -Parent $PSScriptRoot
@@ -25,12 +25,6 @@ function Assert-OutputIsNotRunning {
     if ($running.Count -gt 0) {
         throw "The existing jtS3H package is running or in use. Close it and try again: $($running -join ', ')"
     }
-}
-
-# Let callers check before a long build without packaging anything.
-if ($CheckRunning) {
-    Assert-OutputIsNotRunning
-    exit 0
 }
 
 if (-not (Test-Path -LiteralPath $builder -PathType Leaf)) {
