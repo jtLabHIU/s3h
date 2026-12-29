@@ -3,8 +3,8 @@
 s3h（jtS3H）は、[jtBrickTiles](https://github.com/jtLabHIU/jtBrickTiles) の環境で使う、Scratchのヘルパーアプリです。
 ブラウザやScratch Desktopだけでは扱えないデバイスと通信します。動作の詳細は [README.md](README.md) にあります。
 
-コミットの確認、記録、引き継ぎなどの共通の決まりは、jtBrickTilesの `AGENTS.md` に従います。
-作業の記録も、jtBrickTilesの `records/` に書きます。
+Issue、ブランチ、PR、ユーザーに確認する操作、引き継ぎなどの共通の決まりは、jtBrickTilesの `AGENTS.md` に従います。
+IssueもjtBrickTilesに置きます。PRには `jtLabHIU/jtBrickTiles#<番号>` の形で書きます。変更の経緯は、PRの本文に書きます。
 
 ## 責務
 
