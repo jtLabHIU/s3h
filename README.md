@@ -260,7 +260,7 @@ later write stalls the device. The magnetometer data and bearing, notified
 every 20 ms by default (about 100 notifications a second together), are not
 subscribed; read them instead. `microbitEvent` notifies only the events that a
 client asks for by writing `clientRequirements`. On a micro:bit with the UART
-service, `microbitEvent` is left unsubscribed: the jtBrickTiles micro:bit (UART)
+service, `microbitEvent` is left unsubscribed: the jtBrickTiles micro:bit (jtUART)
 program does not use it, and subscribing to it makes a micro:bit V1 run out of
 memory (error 020) on its first UART command.
 
@@ -320,14 +320,15 @@ axis beyond about ±32.8 µT wraps around and arrives with a wrong sign and size
 The Earth's field (about 50 µT) is enough for that in some orientations, and a
 nearby magnet more so, and the value does not tell whether it wrapped. The
 magnetic force block of **micro:bit (GATT)** is therefore only a rough guide;
-use **micro:bit (UART)** to measure it, whose program converts the force to µT
+use **micro:bit (jtUART)** to measure it, whose program converts the force to µT
 on the micro:bit. The bearing is computed on the micro:bit and is not affected.
 Calibration is stored on the device and survives resets and power cycles. A
 micro:bit V2 keeps it when reflashed; a V1 lost it once and kept it another
 time, so check it after reflashing a V1. A USB cable plugged into the micro:bit
 shifts the bearing noticeably.
 
-The Scratch extension **micro:bit (GATT)** works with the user's own MakeCode
+The Scratch extension **micro:bit (GATT)** is not in the extension list of the
+editor; only a project that already uses it loads it. It works with the user's own MakeCode
 program and uses only the Bluetooth services that the program starts. Start the
 services for the blocks in use (MakeCode Bluetooth blocks), or start from
 `microbit/jtbricktiles-gatt` of [pxt-jtbricktiles](https://github.com/jtLabHIU/pxt-jtbricktiles/tree/main/microbit/jtbricktiles-gatt):
@@ -355,7 +356,7 @@ LED matrix and the buttons do not use (P0, P1, P2, P8, P12-P16). Events use
 `control.raiseEvent(id, value)` and `control.onEvent(id, 0, handler)` on the
 micro:bit; the extension asks for the events of its event hats.
 
-The Scratch extension **micro:bit (UART)** needs the jtBrickTiles micro:bit (UART)
+The Scratch extension **micro:bit (jtUART)** needs the jtBrickTiles micro:bit (jtUART)
 program on the micro:bit instead of the user's own program; see
 `microbit/jtbricktiles-uart` of [pxt-jtbricktiles](https://github.com/jtLabHIU/pxt-jtbricktiles/tree/main/microbit/jtbricktiles-uart) for its hex files
 (`jtbricktiles-uart-v2.hex` for a V2, built with MakeCode v7, and
@@ -379,11 +380,12 @@ longer one, so jtS3H refuses to send it:
 A reply is awaited for up to 180 seconds, long enough for a scrolled text, a
 melody or the compass calibration.
 
-A micro:bit V2 sometimes stops sending over UART for good while the link stays
-up, and starts again on a disconnect. With the values read all the time, this
+A micro:bit V2 could stop sending over UART for good while the link stayed
+up, and start again on a disconnect. With the values read all the time, this
 happened every minute or so, also with the micro:bit left still, on two V2s and on
-battery or USB power, while the micro:bit (GATT) extension ran without a break at
-the same place. Use micro:bit (GATT) for a V2 over Bluetooth for now.
+battery or USB power. The program for a V2 now raises an event every 0.5 seconds to
+wake the code that waits to send. If a V2 still stops, it may have an older program; write the current one to it.
+jtS3H still watches for such a stop.
 
 When a `uartread` has waited 10 seconds and nothing came from the micro:bit
 meanwhile, jtS3H sends `hi`, which the program answers at once. Without an answer
