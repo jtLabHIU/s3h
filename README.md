@@ -384,7 +384,8 @@ A micro:bit V2 could stop sending over UART for good while the link stayed
 up, and start again on a disconnect. With the values read all the time, this
 happened every minute or so, also with the micro:bit left still, on two V2s and on
 battery or USB power. The program for a V2 now raises an event every 0.5 seconds to
-wake the code that waits to send. jtS3H still watches for such a stop.
+wake the code that waits to send. If a V2 still stops, it may have an older program; write the current one to it.
+jtS3H still watches for such a stop.
 
 When a `uartread` has waited 10 seconds and nothing came from the micro:bit
 meanwhile, jtS3H sends `hi`, which the program answers at once. Without an answer
